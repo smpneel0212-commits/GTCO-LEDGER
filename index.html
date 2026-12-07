@@ -474,7 +474,7 @@
 
           <!-- Search Input -->
           <div class="relative">
-            <input type="text" id="filter-bill-search" placeholder="Search patti #, farmer, notes..." class="text-xs border border-slate-300 rounded-lg pl-8 pr-3 py-2 w-56 focus:ring-1 focus:ring-emerald-500">
+            <input type="text" id="filter-bill-search" placeholder="Search patti #, lot #, farmer, notes..." class="text-xs border border-slate-300 rounded-lg pl-8 pr-3 py-2 w-60 focus:ring-1 focus:ring-emerald-500">
             <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5"></i>
           </div>
         </div>
@@ -1080,7 +1080,7 @@
       <form id="patti-form" onsubmit="event.preventDefault(); return false;" onkeydown="handlePattiFormKeyDown(event)" class="p-5 space-y-4">
         <input type="hidden" id="bill-edit-id" value="">
 
-        <!-- 1. Farmer & Meta Grid -->
+        <!-- 1. Farmer, Stock Lot & Meta Grid -->
         <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
           <div class="md:col-span-2">
             <label class="block text-xs font-semibold text-slate-700 mb-1">Select Farmer *</label>
@@ -1096,6 +1096,41 @@
             <label class="block text-xs font-semibold text-slate-700 mb-1">Patti Date *</label>
             <input type="date" id="bill-date" required class="w-full text-xs border border-slate-300 rounded-lg p-2.5">
           </div>
+        </div>
+
+        <!-- 1B. Stock Tracker Lot Reference Bar -->
+        <div class="p-3.5 rounded-xl bg-indigo-50/50 border border-indigo-200 space-y-2">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-xs font-bold text-indigo-950 flex items-center space-x-1.5">
+              <i data-lucide="boxes" class="w-4 h-4 text-indigo-700"></i>
+              <span>Stock Tracker Lot # (Shop Arrival / Product Reference)</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" onclick="openGtcoLotPickerModal()" class="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white transition flex items-center space-x-1 shadow-2xs cursor-pointer">
+                <i data-lucide="list-filter" class="w-3.5 h-3.5"></i>
+                <span>Pick from Stock Lots</span>
+              </button>
+              <button type="button" onclick="openExternalStockTrackerPicker()" class="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-amber-600 hover:bg-amber-700 text-white transition flex items-center space-x-1 shadow-2xs cursor-pointer" title="Open GTCO Stock Tracker in a new tab/window and click any lot to bring it here">
+                <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+                <span>Open Stock Tracker</span>
+              </button>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-2 items-center">
+            <div class="md:col-span-5">
+              <input type="text" id="bill-lot-number" list="gtco-lot-datalist" oninput="onBillLotNumberChanged(this.value)" placeholder="Type or pick Lot # (e.g. TR-001, LOT-12)" class="w-full text-xs font-mono font-bold border border-indigo-300 rounded-lg p-2 bg-white focus:ring-1 focus:ring-indigo-500">
+              <datalist id="gtco-lot-datalist"></datalist>
+            </div>
+            <div class="md:col-span-7 flex items-center justify-between gap-2">
+              <div id="bill-lot-info-pill" class="text-[11px] text-indigo-900 bg-white/90 border border-indigo-200 rounded-lg px-2.5 py-1.5 flex-1 truncate">
+                Optional: Enter any Lot # manually or click <strong>Pick from Stock Lots</strong> / <strong>Open Stock Tracker</strong> to auto-fill product &amp; lot details.
+              </div>
+              <button type="button" id="btn-clear-bill-lot" onclick="clearBillLotSelection()" class="hidden px-2 py-1.5 text-[11px] font-semibold text-slate-600 hover:text-red-700 bg-white border border-slate-200 rounded-lg cursor-pointer" title="Clear Lot #">
+                Clear
+              </button>
+            </div>
+          </div>
+          <input type="hidden" id="bill-lot-meta" value="">
         </div>
 
         <!-- 2. Commodity, Bags, Weight & Rate Grid -->
@@ -1335,10 +1370,82 @@
     </div>
   </div>
 
+  <!-- 2C. GTCO STOCK TRACKER LOT PICKER MODAL -->
+  <div id="modal-gtco-lot-picker" onclick="if(event.target === this) closeModal('modal-gtco-lot-picker')" class="fixed inset-0 z-[60] hidden items-center justify-center bg-black/60 p-2 sm:p-4 backdrop-blur-2xs">
+    <div class="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-100 overflow-hidden">
+      <div class="p-4 bg-indigo-50/70 border-b border-indigo-200 flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div>
+          <h3 class="font-bold text-sm text-indigo-950 flex items-center space-x-2">
+            <i data-lucide="boxes" class="w-4 h-4 text-indigo-700"></i>
+            <span>Select Lot from GTCO Stock Tracker</span>
+          </h3>
+          <p id="gtco-picker-status-text" class="text-[11px] text-indigo-800 mt-0.5">
+            Click <strong>Select Lot</strong> on any shop lot to link its Lot #, Commodity, Farmer, Bags &amp; Net Qty to this Patti.
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <button type="button" onclick="refreshGtcoStockLots(false)" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-white hover:bg-indigo-100 text-indigo-800 border border-indigo-300 flex items-center space-x-1 cursor-pointer">
+            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
+            <span>Sync Stock Lots</span>
+          </button>
+          <button type="button" onclick="openExternalStockTrackerPicker()" class="px-2.5 py-1.5 text-xs font-bold rounded-lg bg-amber-600 hover:bg-amber-700 text-white flex items-center space-x-1 cursor-pointer">
+            <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
+            <span>Open Live Stock Tracker ↗</span>
+          </button>
+          <button type="button" onclick="closeModal('modal-gtco-lot-picker')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 flex items-center space-x-1 cursor-pointer">
+            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+            <span>Close</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="p-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center gap-2 shrink-0">
+        <div class="relative flex-1 min-w-[200px]">
+          <input type="text" id="gtco-lot-search" oninput="renderGtcoLotPickerList()" placeholder="Search Lot #, farmer name, commodity, shop..." class="w-full text-xs border border-slate-300 rounded-lg pl-8 pr-3 py-1.5 bg-white focus:ring-1 focus:ring-indigo-500">
+          <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2"></i>
+        </div>
+        <select id="gtco-lot-status-filter" onchange="renderGtcoLotPickerList()" class="text-xs border border-slate-300 rounded-lg px-2.5 py-1.5 bg-white">
+          <option value="active">Active Unsold Lots Only</option>
+          <option value="all">All Lots (Including Sold)</option>
+        </select>
+        <label class="inline-flex items-center space-x-1.5 text-xs font-semibold text-slate-700 bg-white px-2.5 py-1.5 rounded-lg border border-slate-300 cursor-pointer">
+          <input type="checkbox" id="gtco-lot-match-farmer" onchange="renderGtcoLotPickerList()" class="w-3.5 h-3.5 accent-indigo-700">
+          <span>Match Selected Farmer Only</span>
+        </label>
+      </div>
+
+      <div class="overflow-auto flex-1">
+        <table class="w-full text-left text-xs text-slate-600">
+          <thead class="bg-slate-100 text-slate-600 uppercase font-semibold border-b border-slate-200 text-[11px] sticky top-0 z-10">
+            <tr>
+              <th class="py-2.5 px-3">Lot #</th>
+              <th class="py-2.5 px-3">Farmer / Source</th>
+              <th class="py-2.5 px-3">Commodity</th>
+              <th class="py-2.5 px-3">Shop / Location</th>
+              <th class="py-2.5 px-3 text-right">Bags / Qty</th>
+              <th class="py-2.5 px-3">Status</th>
+              <th class="py-2.5 px-3 text-right">Select</th>
+            </tr>
+          </thead>
+          <tbody id="gtco-lot-picker-tbody" class="divide-y divide-slate-100">
+            <!-- Populated by JS -->
+          </tbody>
+        </table>
+      </div>
+
+      <div class="p-3 border-t border-slate-200 bg-slate-50 flex items-center justify-between text-xs shrink-0">
+        <span class="text-slate-500">Don't see your lot here? Click <strong>Open Live Stock Tracker ↗</strong> or type any Lot # manually inside the Patti form.</span>
+        <button type="button" onclick="closeModal('modal-gtco-lot-picker')" class="px-3.5 py-1.5 text-xs font-bold rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 cursor-pointer">
+          Cancel / Close
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- 3. BILL / PATTI RECEIPT MODAL -->
-  <div id="modal-bill-receipt" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4 max-h-screen overflow-y-auto backdrop-blur-2xs">
-    <div class="bg-white rounded-2xl max-w-2xl w-full my-8 shadow-2xl border border-slate-100 overflow-hidden">
-      <div class="p-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 no-print">
+  <div id="modal-bill-receipt" onclick="if(event.target === this) closeModal('modal-bill-receipt')" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-2 sm:p-4 backdrop-blur-2xs">
+    <div class="bg-white rounded-2xl max-w-2xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-100 overflow-hidden">
+      <div class="p-3.5 sm:p-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0 no-print">
         <div class="text-xs font-bold text-slate-700 flex items-center space-x-2">
           <i data-lucide="printer" class="w-4 h-4 text-emerald-700"></i>
           <span>Official APMC Mandi Patti Receipt</span>
@@ -1352,37 +1459,52 @@
             <i data-lucide="printer" class="w-3.5 h-3.5"></i>
             <span>Print Patti</span>
           </button>
-          <button type="button" onclick="closeModal('modal-bill-receipt')" class="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer">
-            <i data-lucide="x" class="w-5 h-5"></i>
+          <button type="button" onclick="closeModal('modal-bill-receipt')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 flex items-center space-x-1 cursor-pointer" title="Close Receipt (Esc)">
+            <i data-lucide="x" class="w-4 h-4"></i>
+            <span>Close</span>
           </button>
         </div>
       </div>
-      <div id="receipt-content" class="p-6">
+      <div id="receipt-content" class="p-4 sm:p-6 overflow-y-auto flex-1">
         <!-- Populated by JS -->
+      </div>
+      <div class="p-3 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-2 shrink-0 no-print">
+        <span class="text-[11px] text-slate-500">Click outside or press Esc to close</span>
+        <button type="button" onclick="closeModal('modal-bill-receipt')" class="px-4 py-1.5 text-xs font-bold rounded-lg bg-slate-800 hover:bg-slate-900 text-white flex items-center space-x-1.5 cursor-pointer">
+          <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+          <span>Close &amp; Back to Patti Bills</span>
+        </button>
       </div>
     </div>
   </div>
 
   <!-- 4. FARMER STATEMENT MODAL -->
-  <div id="modal-farmer-statement" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4 max-h-screen overflow-y-auto backdrop-blur-2xs">
-    <div class="bg-white rounded-2xl max-w-4xl w-full my-8 shadow-2xl border border-slate-100 overflow-hidden">
-      <div class="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between no-print">
+  <div id="modal-farmer-statement" onclick="if(event.target === this) closeModal('modal-farmer-statement')" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-2 sm:p-4 backdrop-blur-2xs">
+    <div class="bg-white rounded-2xl max-w-4xl w-full max-h-[92vh] flex flex-col shadow-2xl border border-slate-100 overflow-hidden">
+      <div class="p-3.5 sm:p-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0 no-print">
         <div class="text-xs font-bold text-slate-700 flex items-center space-x-2">
           <i data-lucide="file-text" class="w-4 h-4 text-emerald-700"></i>
           <span>Complete Farmer Account Ledger Statement</span>
         </div>
         <div class="flex items-center space-x-2">
-          <button onclick="window.print()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white flex items-center space-x-1 shadow-xs">
+          <button type="button" onclick="window.print()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white flex items-center space-x-1 shadow-xs cursor-pointer">
             <i data-lucide="printer" class="w-3.5 h-3.5"></i>
             <span>Print Statement</span>
           </button>
-          <button onclick="closeModal('modal-farmer-statement')" class="text-slate-400 hover:text-slate-700 p-1 rounded-lg">
-            <i data-lucide="x" class="w-5 h-5"></i>
+          <button type="button" onclick="closeModal('modal-farmer-statement')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 flex items-center space-x-1 cursor-pointer" title="Close Statement (Esc)">
+            <i data-lucide="x" class="w-4 h-4"></i>
+            <span>Close</span>
           </button>
         </div>
       </div>
-      <div id="farmer-statement-content" class="p-6">
+      <div id="farmer-statement-content" class="p-4 sm:p-6 overflow-y-auto flex-1">
         <!-- Populated by JS -->
+      </div>
+      <div class="p-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0 no-print">
+        <button type="button" onclick="closeModal('modal-farmer-statement')" class="px-4 py-1.5 text-xs font-bold rounded-lg bg-slate-800 hover:bg-slate-900 text-white flex items-center space-x-1.5 cursor-pointer">
+          <i data-lucide="arrow-left" class="w-3.5 h-3.5"></i>
+          <span>Close Statement</span>
+        </button>
       </div>
     </div>
   </div>

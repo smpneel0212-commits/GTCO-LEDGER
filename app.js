@@ -14,7 +14,17 @@
 
 const STORAGE_KEY = 'GTCO_LEDGER_DATA_V5';
 const PAISABHAI_STORAGE_KEY = 'paisabhai_ledger_store_v3';
-const STOCK_TRACKER_STORAGE_KEY = 'gtco_stock_tracker_v3';
+const STOCK_TRACKER_STORAGE_KEY = 'gtco_stock_tracker_v6';
+const GTCO_STOCK_STORAGE_KEYS = [
+  'gtco_stock_tracker_v6',
+  'gtco_stock_tracker_v5',
+  'gtco_stock_tracker_v4',
+  'gtco_stock_tracker_v3'
+];
+const GTCO_TRACKER_URL = 'https://smpneel0212-commits.github.io/GTCO-STOCK-TRACKEr/';
+const GTCO_BRIDGE_CHANNEL = 'gtco_apmc_bridge_v1';
+const PENDING_BILL_HANDOFF_KEY = 'gtco_pending_bill_handoff_v1';
+const GTCO_FIREBASE_STOCK_URL = 'https://gtco-patil-sync-default-rtdb.asia-southeast1.firebasedatabase.app/gtco_sync/gtco-patil-main/gtco_stock.json';
 
 const DEFAULT_COMMODITIES = [
   { id: 'comm-tur', name: 'Tur (Pigeon Pea)', regionalName: 'Red Gram / Togari', unit: 'Quintals', badgeClass: 'commodity-tur', icon: 'wheat' },
@@ -253,7 +263,7 @@ function updateSyncStatusBadge() {
   if (!badge) return;
 
   const hasPaisabhai = !!localStorage.getItem(PAISABHAI_STORAGE_KEY);
-  const hasStock = !!localStorage.getItem(STOCK_TRACKER_STORAGE_KEY);
+  const hasStock = GTCO_STOCK_STORAGE_KEYS.some(k => !!localStorage.getItem(k));
 
   if (hasPaisabhai && hasStock) {
     badge.className = 'text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200';
@@ -1024,6 +1034,7 @@ function renderBillsLedger() {
       b.billNumber.toLowerCase().includes(s) ||
       b.farmerName.toLowerCase().includes(s) ||
       b.commodity.toLowerCase().includes(s) ||
+      (b.lotNumber && b.lotNumber.toLowerCase().includes(s)) ||
       (b.notes && b.notes.toLowerCase().includes(s))
     );
   }
@@ -1097,8 +1108,17 @@ function renderBillsLedger() {
     return `
       <tr class="hover:bg-slate-50/80 transition-colors border-b border-slate-100">
         <td class="py-3 px-4 font-mono font-bold text-xs text-emerald-800 whitespace-nowrap align-top">
-          ${escapeHtml(bill.billNumber)}
-          <div class="text-[10px] text-slate-400 font-mono">${escapeHtml(bill.sourceSheet || 'Ledger')}</div>
+          <button type="button" onclick="viewBillReceipt('${bill.id}')" class="hover:underline text-left cursor-pointer font-bold" title="Open Patti Receipt">
+            ${escapeHtml(bill.billNumber)}
+          </button>
+          ${bill.lotNumber ? `
+            <div class="mt-0.5">
+              <span class="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-800 border border-indigo-200 font-mono">
+                Lot: ${escapeHtml(bill.lotNumber)}
+              </span>
+            </div>
+          ` : ''}
+          <div class="text-[10px] text-slate-400 font-mono mt-0.5">${escapeHtml(bill.sourceSheet || 'Ledger')}</div>
         </td>
         <td class="py-3 px-4 text-xs text-slate-500 whitespace-nowrap align-top">
           ${formatDate(bill.date)}
@@ -1108,6 +1128,7 @@ function renderBillsLedger() {
           <div class="text-xs text-slate-500">${escapeHtml(bill.farmerVillage || 'Neelahalli Mandi')}</div>
           <div class="mt-1 flex flex-wrap items-center gap-1.5">
             <span class="text-xs font-semibold px-2 py-0.5 rounded-full ${commObj.badgeClass}">${escapeHtml(bill.commodity)}</span>
+            ${bill.lotNumber ? `<span class="text-[11px] font-mono font-bold bg-indigo-50 text-indigo-800 px-1.5 py-0.5 rounded border border-indigo-200">Lot: ${escapeHtml(bill.lotNumber)}</span>` : ''}
             ${bill.bags ? `<span class="text-[11px] font-mono bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-200">${bill.bags} Bags</span>` : ''}
             ${bill.quantity ? `<span class="text-xs text-slate-600 font-mono">${bill.quantity} ${bill.unit || 'Qtl'} @ ${formatINR(bill.rate)}</span>` : ''}
           </div>
@@ -1997,6 +2018,10 @@ function openNewBillModal(preselectedFarmerId = '', preselectedAdvanceIds = []) 
   document.getElementById('bill-edit-id').value = '';
   document.getElementById('bill-number').value = getNextBillNumber();
   document.getElementById('bill-date').value = new Date().toISOString().split('T')[0];
+  document.getElementById('bill-lot-number').value = '';
+  document.getElementById('bill-lot-meta').value = '';
+  onBillLotNumberChanged('');
+  populateGtcoLotDatalist();
   document.getElementById('bill-bags').value = '';
   document.getElementById('bill-quantity').value = '';
   document.getElementById('bill-unit').value = 'Quintals';
@@ -2047,6 +2072,10 @@ function openEditBillModal(billId) {
   document.getElementById('bill-edit-id').value = bill.id;
   document.getElementById('bill-number').value = bill.billNumber || '';
   document.getElementById('bill-date').value = bill.date || new Date().toISOString().split('T')[0];
+  document.getElementById('bill-lot-number').value = bill.lotNumber || '';
+  document.getElementById('bill-lot-meta').value = bill.lotMeta ? JSON.stringify(bill.lotMeta) : '';
+  populateGtcoLotDatalist();
+  onBillLotNumberChanged(bill.lotNumber || '');
 
   const commEl = document.getElementById('bill-commodity');
   if (commEl && bill.commodity) {
@@ -2564,6 +2593,12 @@ function savePatti(mode = 'proceed') {
 
   const billNumber = document.getElementById('bill-number').value.trim() || getNextBillNumber();
   const billDate = document.getElementById('bill-date').value || new Date().toISOString().split('T')[0];
+  const lotNumber = (document.getElementById('bill-lot-number')?.value || '').trim();
+  let lotMeta = null;
+  try {
+    const rawMeta = document.getElementById('bill-lot-meta')?.value || '';
+    if (rawMeta) lotMeta = JSON.parse(rawMeta);
+  } catch (err) { lotMeta = null; }
   const bags = parseFloat(document.getElementById('bill-bags').value) || 0;
   const quantity = parseFloat(document.getElementById('bill-quantity').value) || null;
   const unit = document.getElementById('bill-unit').value || 'Quintals';
@@ -2721,6 +2756,8 @@ function savePatti(mode = 'proceed') {
     farmerName: farmer.name,
     farmerVillage: farmer.village,
     date: billDate,
+    lotNumber: lotNumber,
+    lotMeta: lotMeta,
     commodity: commodity,
     bags: bags,
     quantity: quantity,
@@ -2842,6 +2879,7 @@ function viewBillReceipt(billId) {
 
   const container = document.getElementById('receipt-content');
   if (!container) return;
+  container.scrollTop = 0;
 
   container.innerHTML = `
     <div class="print-area bg-white p-6 max-w-2xl mx-auto border border-slate-200 rounded-xl shadow-sm text-slate-800">
@@ -2866,6 +2904,7 @@ function viewBillReceipt(billId) {
         </div>
         <div class="text-right">
           <div>Patti No.: <span class="font-mono font-bold text-sm text-emerald-800">${escapeHtml(bill.billNumber)}</span></div>
+          ${bill.lotNumber ? `<div>Stock Lot #: <span class="font-mono font-bold text-indigo-800">${escapeHtml(bill.lotNumber)}</span></div>` : ''}
           <div>Date: <span class="font-medium">${formatDate(bill.date)}</span></div>
           <div>Mode: <span class="font-medium">Produce Settlement &amp; Cash</span></div>
         </div>
@@ -3027,6 +3066,7 @@ function viewFarmerStatement(farmerId) {
 
   const container = document.getElementById('farmer-statement-content');
   if (!container) return;
+  container.scrollTop = 0;
 
   container.innerHTML = `
     <div class="print-area bg-white p-6 max-w-3xl mx-auto border border-slate-200 rounded-xl shadow-sm text-slate-800">
@@ -3357,6 +3397,7 @@ function exportExcelLedger() {
   // 2. Bills / Pattis Sheet
   const billData = state.bills.map(b => ({
     'Patti / Bill ID': b.billNumber,
+    'Stock Lot #': b.lotNumber || '',
     'Date': b.date,
     'Year': b.year || '',
     'Farmer Name': b.farmerName,
@@ -3928,6 +3969,606 @@ function resetMastersToDefaults() {
 }
 
 // ==========================================
+// GTCO STOCK TRACKER LOT INTEGRATION ENGINE
+// ==========================================
+
+let gtcoBridgeChannel = null;
+let lastHandledGtcoBridgeMsgId = '';
+
+function loadGtcoRawState() {
+  for (const key of GTCO_STOCK_STORAGE_KEYS) {
+    try {
+      const raw = localStorage.getItem(key);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object' && Array.isArray(parsed.inwardLots)) {
+        return { key, data: parsed };
+      }
+    } catch (err) {
+      // Skip malformed key
+    }
+  }
+  return null;
+}
+
+function mapGtcoCommodityToLedger(commObj) {
+  if (!commObj) return '';
+  const id = String(commObj.id || '').toLowerCase();
+  const combined = `${commObj.name || ''} ${commObj.localName || ''}`.trim();
+  const all = getAllCommodities();
+
+  const direct = all.find(c => c.name.toLowerCase() === combined.toLowerCase() || c.name.toLowerCase() === (commObj.name || '').toLowerCase());
+  if (direct) return direct.name;
+
+  if (id === 'comm_tr' || /pigeon\s*pea|toor|tuvar|\btur\b/i.test(combined)) {
+    return (all.find(c => /tur/i.test(c.name)) || {}).name || 'Tur (Pigeon Pea)';
+  }
+  if (id === 'comm_mg' || /green\s*gram|moong|moog/i.test(combined)) {
+    return (all.find(c => /moog|moong/i.test(c.name)) || {}).name || 'Moog (Green Gram)';
+  }
+  if (id === 'comm_ch' || /bengal\s*gram|chana|kadli/i.test(combined)) {
+    return (all.find(c => /chana|kadli/i.test(c.name)) || {}).name || 'Chana / Kadli (Chickpea)';
+  }
+  if (id === 'comm_ud' || /black\s*gram|urad|udd/i.test(combined)) {
+    return (all.find(c => /urad|udd/i.test(c.name)) || {}).name || 'Urad / Udd (Black Gram)';
+  }
+  if (/soyabean|soybean/i.test(combined)) {
+    return (all.find(c => /soy/i.test(c.name)) || {}).name || 'Soybean';
+  }
+  if (/cotton|kapas/i.test(combined)) {
+    return (all.find(c => /cotton/i.test(c.name)) || {}).name || 'Cotton';
+  }
+  return commObj.name || commObj.localName || '';
+}
+
+function getGtcoStockEntries() {
+  const loaded = loadGtcoRawState();
+  if (!loaded) {
+    return { found: false, storageKey: GTCO_STOCK_STORAGE_KEYS[0], entries: [] };
+  }
+
+  const gtco = loaded.data;
+  const masters = gtco.masters || {};
+  const farmers = masters.farmers || [];
+  const commodities = masters.commodities || [];
+  const shops = masters.shops || [];
+  const locations = masters.locations || [];
+  const outwardDispatches = gtco.outwardDispatches || [];
+
+  const farmerMap = new Map(farmers.map(f => [f.id, f]));
+  const commMap = new Map(commodities.map(c => [c.id, c]));
+  const shopMap = new Map(shops.map(s => [s.id, s]));
+  const locMap = new Map(locations.map(l => [l.id, l]));
+
+  const entries = [];
+
+  (gtco.inwardLots || []).forEach(lot => {
+    if (!lot) return;
+    const comm = commMap.get(lot.commodityId);
+    const commodityName = mapGtcoCommodityToLedger(comm);
+    const unitKg = Number(lot.weighUnitKg) || (comm && Number(comm.unitKg)) || 50;
+
+    const outwardBags = outwardDispatches
+      .filter(o => o && o.lotId === lot.lotId)
+      .reduce((sum, o) => sum + (Number(o.bags) || 0), 0);
+
+    const isSold = lot.status === 'Sold';
+    const isWeighed = lot.status === 'Weighed (Not Sold)';
+    const baseBags = (isWeighed || isSold) && Number(lot.weighedBags) > 0
+      ? Number(lot.weighedBags)
+      : (Number(lot.unweighedBags) || 0);
+    const availBags = Math.max(0, Math.round((baseBags - outwardBags) * 100) / 100);
+    const bags = isSold ? Math.max(availBags, Number(lot.weighedBags) || Number(lot.unweighedBags) || 0) : availBags;
+
+    const baseInitialKg = Number(lot.initialWeighedNetKg) > 0 ? Number(lot.initialWeighedNetKg) : (baseBags * unitKg);
+    const initialWeighedKg = baseBags > 0 ? (bags / baseBags) * baseInitialKg : (bags * unitKg);
+    const currentKgRaw = isSold
+      ? (Number(lot.soldNetKg) > 0 ? Number(lot.soldNetKg) : initialWeighedKg)
+      : (Number(lot.currentNetKg) > 0 ? (baseBags > 0 ? (bags / baseBags) * Number(lot.currentNetKg) : Number(lot.currentNetKg)) : initialWeighedKg);
+
+    const netQtyQntl = Math.round((currentKgRaw / 100) * 1000) / 1000;
+    const weighedRatePerQtl = Number(lot.weighedRatePerQtl) || Number(lot.purchaseRatePerQtl) || 0;
+    const ratePerQtl = isSold && Number(lot.ratePerQtl) > 0 ? Number(lot.ratePerQtl) : weighedRatePerQtl;
+
+    const farmer = farmerMap.get(lot.farmerId);
+    const farmerName = lot.sourceType === 'market'
+      ? (lot.purchaseSource ? `Market: ${lot.purchaseSource}` : 'Own Market Purchase')
+      : ((farmer && farmer.name) ? farmer.name : 'Unknown Farmer');
+    const farmerVillage = (farmer && farmer.village) ? farmer.village : '';
+
+    const shopId = lot.currentShopId || lot.shopId || '';
+    const shop = shopMap.get(shopId);
+    const loc = locMap.get(lot.locationId);
+
+    entries.push({
+      uid: `lot_${lot.lotId}`,
+      sourceKind: 'inward',
+      targetType: 'farmer',
+      targetId: lot.lotId || '',
+      lotId: lot.lotId || '',
+      farmerName,
+      farmerVillage,
+      commodityName,
+      shopId,
+      shopName: shop ? (shop.shortName || shop.name) : (shopId || 'Shop'),
+      locationName: loc ? loc.name : '',
+      bags,
+      unitKg,
+      netQtyQntl,
+      ratePerQtl,
+      status: lot.status || 'Stored (Unweighed)',
+      isSold,
+      isWeighed,
+      isActive: !isSold && bags > 0,
+      dateTime: lot.weighedDateTime || lot.arrivalDateTime || ''
+    });
+  });
+
+  (gtco.shopStockLots || []).forEach(sl => {
+    if (!sl) return;
+    const comm = commMap.get(sl.commodityId);
+    const commodityName = mapGtcoCommodityToLedger(comm);
+    const unitKg = Number(sl.bagSizeKg) || 50;
+    const bags = Number(sl.bags) || 0;
+    const isSold = sl.status === 'Sold';
+    const totalKg = Number(sl.totalKg) > 0 ? Number(sl.totalKg) : (bags * unitKg);
+    const activeKg = isSold && Number(sl.soldNetKg) > 0 ? Number(sl.soldNetKg) : totalKg;
+    const netQtyQntl = Math.round((activeKg / 100) * 1000) / 1000;
+    const ratePerQtl = Number(sl.ratePerQtl) || Number(sl.weighedRatePerQtl) || 0;
+    const shopId = sl.shopId || '';
+    const shop = shopMap.get(shopId);
+    const loc = locMap.get(sl.locationId);
+
+    entries.push({
+      uid: `shop_${sl.id || sl.shopLotId}`,
+      sourceKind: 'shop',
+      targetType: 'shop',
+      targetId: sl.id || '',
+      lotId: sl.shopLotId || '',
+      farmerName: 'SHOP OWNER (50kg Bags)',
+      farmerVillage: '',
+      commodityName,
+      shopId,
+      shopName: shop ? (shop.shortName || shop.name) : (shopId || 'Shop'),
+      locationName: loc ? loc.name : '',
+      bags,
+      unitKg,
+      netQtyQntl,
+      ratePerQtl,
+      status: sl.status || 'Weighed (Not Sold)',
+      isSold,
+      isWeighed: !isSold,
+      isActive: !isSold && bags > 0,
+      dateTime: sl.dateTime || ''
+    });
+  });
+
+  return { found: true, storageKey: loaded.key, entries };
+}
+
+function populateGtcoLotDatalist() {
+  const dl = document.getElementById('gtco-lot-datalist');
+  if (!dl) return;
+  const { entries } = getGtcoStockEntries();
+  const seen = new Set();
+  const options = [];
+
+  entries.forEach(e => {
+    if (!e.lotId || seen.has(e.lotId)) return;
+    seen.add(e.lotId);
+    options.push(`<option value="${escapeHtml(e.lotId)}">${escapeHtml(e.farmerName)} • ${escapeHtml(e.commodityName)} (${e.bags} bags / ${e.netQtyQntl} Qtl)</option>`);
+  });
+
+  state.bills.forEach(b => {
+    if (!b.lotNumber || seen.has(b.lotNumber)) return;
+    seen.add(b.lotNumber);
+    options.push(`<option value="${escapeHtml(b.lotNumber)}">${escapeHtml(b.farmerName)} • ${escapeHtml(b.commodity)}</option>`);
+  });
+
+  dl.innerHTML = options.join('');
+}
+
+function matchLedgerFarmerByName(rawName) {
+  const clean = String(rawName || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (!clean) return null;
+  let match = state.farmers.find(f => (f.name || '').trim().toLowerCase().replace(/\s+/g, ' ') === clean);
+  if (match) return match;
+  match = state.farmers.find(f => {
+    const fn = (f.name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    return fn && (fn.includes(clean) || clean.includes(fn));
+  });
+  return match || null;
+}
+
+function matchLedgerCommodityOption(rawCommodityName) {
+  const raw = String(rawCommodityName || '').trim();
+  if (!raw) return '';
+  const all = getAllCommodities();
+  let match = all.find(c => c.name.toLowerCase() === raw.toLowerCase());
+  if (match) return match.name;
+
+  if (/tur|toor|tuvar|pigeon/i.test(raw)) match = all.find(c => /tur/i.test(c.name));
+  else if (/moog|moong|green\s*gram/i.test(raw)) match = all.find(c => /moog|moong/i.test(c.name));
+  else if (/chana|kadli|bengal/i.test(raw)) match = all.find(c => /chana|kadli/i.test(c.name));
+  else if (/urad|udd|black\s*gram/i.test(raw)) match = all.find(c => /urad|udd/i.test(c.name));
+  else if (/soy/i.test(raw)) match = all.find(c => /soy/i.test(c.name));
+  else if (/cotton|kapas/i.test(raw)) match = all.find(c => /cotton/i.test(c.name));
+
+  return match ? match.name : raw;
+}
+
+function setBillLotMetaDisplay(lotNumber, meta = null) {
+  const pillEl = document.getElementById('bill-lot-info-pill');
+  const clearBtn = document.getElementById('btn-clear-bill-lot');
+  const cleanLot = String(lotNumber || '').trim();
+
+  if (clearBtn) {
+    clearBtn.classList.toggle('hidden', !cleanLot);
+  }
+
+  if (!pillEl) return;
+  if (!cleanLot) {
+    pillEl.innerHTML = 'Optional: Enter any Lot # manually or click <strong>Pick from Stock Lots</strong> / <strong>Open Stock Tracker</strong> to auto-fill product &amp; lot details.';
+    return;
+  }
+
+  if (meta) {
+    pillEl.innerHTML = `Linked Stock Lot <strong class="font-mono text-indigo-900">${escapeHtml(cleanLot)}</strong>` +
+      (meta.farmerName ? ` • Lot Farmer: <strong>${escapeHtml(meta.farmerName)}</strong>` : '') +
+      (meta.shopName ? ` • ${escapeHtml(meta.shopName)}` : '') +
+      (meta.status ? ` <span class="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-900 font-semibold">${escapeHtml(meta.status)}</span>` : '');
+  } else {
+    pillEl.innerHTML = `Lot # <strong class="font-mono text-indigo-900">${escapeHtml(cleanLot)}</strong> will be printed &amp; saved on this Patti.`;
+  }
+}
+
+function onBillLotNumberChanged(val) {
+  const clean = String(val || '').trim();
+  const { entries } = getGtcoStockEntries();
+  const match = clean ? entries.find(e => e.lotId.toLowerCase() === clean.toLowerCase()) : null;
+
+  const metaEl = document.getElementById('bill-lot-meta');
+  if (match) {
+    const meta = {
+      lotId: match.lotId,
+      farmerName: match.farmerName,
+      shopName: match.shopName,
+      locationName: match.locationName,
+      status: match.status
+    };
+    if (metaEl) metaEl.value = JSON.stringify(meta);
+    setBillLotMetaDisplay(match.lotId, meta);
+  } else {
+    if (metaEl) metaEl.value = '';
+    setBillLotMetaDisplay(clean, null);
+  }
+}
+
+function clearBillLotSelection() {
+  const inputEl = document.getElementById('bill-lot-number');
+  const metaEl = document.getElementById('bill-lot-meta');
+  if (inputEl) inputEl.value = '';
+  if (metaEl) metaEl.value = '';
+  setBillLotMetaDisplay('', null);
+}
+
+function applyGtcoLotPayloadToPatti(raw) {
+  if (!raw || typeof raw !== 'object') return;
+  const lotId = String(raw.lotId || '').trim();
+  const rawFarmer = String(raw.farmerName || raw.farmer || '').trim();
+  const rawComm = String(raw.commodityName || raw.commodity || '').trim();
+  const bags = parseFloat(raw.bags) || 0;
+  const netQty = parseFloat(raw.netQtyQntl !== undefined ? raw.netQtyQntl : raw.netQty) || 0;
+  const rate = parseFloat(raw.ratePerQtl || raw.weighedRatePerQtl) || 0;
+
+  // Ensure Patti modal is open
+  const pattiModal = document.getElementById('modal-new-bill');
+  if (pattiModal && pattiModal.classList.contains('hidden')) {
+    openNewBillModal();
+  }
+
+  // Fill Lot # and Meta
+  const lotEl = document.getElementById('bill-lot-number');
+  const metaEl = document.getElementById('bill-lot-meta');
+  const meta = {
+    lotId,
+    farmerName: rawFarmer,
+    shopName: raw.shopName || '',
+    locationName: raw.locationName || '',
+    status: raw.status || ''
+  };
+  if (lotEl) lotEl.value = lotId;
+  if (metaEl) metaEl.value = JSON.stringify(meta);
+  setBillLotMetaDisplay(lotId, meta);
+
+  // Match & Select Farmer if found in ledger
+  const matchedFarmer = matchLedgerFarmerByName(rawFarmer);
+  const farmerSelect = document.getElementById('bill-farmer-select');
+  if (matchedFarmer && farmerSelect) {
+    if (farmerSelect.value !== matchedFarmer.id) {
+      farmerSelect.value = matchedFarmer.id;
+      onBillFarmerSelected(matchedFarmer.id, false);
+    }
+  }
+
+  // Match & Select Commodity
+  if (rawComm) {
+    const mappedComm = matchLedgerCommodityOption(rawComm);
+    const commEl = document.getElementById('bill-commodity');
+    if (commEl && mappedComm) {
+      const hasOpt = [...commEl.options].some(o => o.value === mappedComm);
+      if (!hasOpt) {
+        const opt = document.createElement('option');
+        opt.value = mappedComm;
+        opt.textContent = mappedComm;
+        commEl.appendChild(opt);
+      }
+      commEl.value = mappedComm;
+    }
+  }
+
+  // Auto-fill Bags, Net Quantity, and Rate if available
+  const bagsEl = document.getElementById('bill-bags');
+  const qtyEl = document.getElementById('bill-quantity');
+  const unitEl = document.getElementById('bill-unit');
+  const rateEl = document.getElementById('bill-rate');
+
+  if (bagsEl && bags > 0) bagsEl.value = bags;
+  if (qtyEl && netQty > 0) qtyEl.value = netQty;
+  if (unitEl && netQty > 0) unitEl.value = 'Quintals';
+  if (rateEl && rate > 0 && !parseFloat(rateEl.value)) rateEl.value = rate;
+
+  calculateBillGross();
+  closeModal('modal-gtco-lot-picker');
+
+  showToast(`Lot ${lotId || 'Entry'} loaded into Patti (${rawFarmer || 'Stock'}${bags > 0 ? ' • ' + bags + ' bags' : ''}${netQty > 0 ? ' • ' + netQty + ' Qtl' : ''}).`);
+}
+
+function selectGtcoStockLot(uid) {
+  const { entries } = getGtcoStockEntries();
+  const entry = entries.find(e => e.uid === uid);
+  if (!entry) return;
+  applyGtcoLotPayloadToPatti(entry);
+}
+
+async function syncGtcoStockFromCloud(silent = false) {
+  if (typeof fetch !== 'function') return false;
+  try {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 4000) : null;
+    const resp = await fetch(GTCO_FIREBASE_STOCK_URL, controller ? { signal: controller.signal } : {});
+    if (timer) clearTimeout(timer);
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const envelope = await resp.json();
+    const payload = envelope && envelope.payload && Array.isArray(envelope.payload.inwardLots) ? envelope.payload : null;
+    if (payload) {
+      localStorage.setItem(STOCK_TRACKER_STORAGE_KEY, JSON.stringify(payload));
+      updateSyncStatusBadge();
+      populateGtcoLotDatalist();
+      const pickerModal = document.getElementById('modal-gtco-lot-picker');
+      if (pickerModal && !pickerModal.classList.contains('hidden')) {
+        renderGtcoLotPickerList();
+      }
+      if (!silent) showToast(`Synced ${payload.inwardLots.length} stock lot(s) from GTCO Stock Tracker Cloud.`);
+      return true;
+    }
+    if (!silent) showToast('No stock lots found in Cloud sync yet.');
+    return false;
+  } catch (err) {
+    if (!silent) showToast('Could not reach cloud stock sync; showing local browser stock lots.');
+    return false;
+  }
+}
+
+function refreshGtcoStockLots(silent = false) {
+  syncGtcoStockFromCloud(silent);
+  populateGtcoLotDatalist();
+  renderGtcoLotPickerList();
+}
+
+function openGtcoLotPickerModal() {
+  const farmerId = document.getElementById('bill-farmer-select')?.value;
+  const matchChk = document.getElementById('gtco-lot-match-farmer');
+  if (matchChk) {
+    // Only auto-filter to selected farmer if matching lots actually exist for that farmer
+    const farmer = farmerId ? getFarmerById(farmerId) : null;
+    const { entries } = getGtcoStockEntries();
+    const hasFarmerLots = farmer && entries.some(e => matchLedgerFarmerByName(e.farmerName)?.id === farmer.id);
+    matchChk.checked = !!hasFarmerLots;
+  }
+
+  renderGtcoLotPickerList();
+  openModal('modal-gtco-lot-picker');
+  // Quietly refresh from Cloud in background if online
+  if (typeof window !== 'undefined' && /^https?:/i.test(window.location.protocol)) {
+    syncGtcoStockFromCloud(true);
+  }
+}
+
+function renderGtcoLotPickerList() {
+  const tbody = document.getElementById('gtco-lot-picker-tbody');
+  const statusEl = document.getElementById('gtco-picker-status-text');
+  if (!tbody) return;
+
+  const { found, entries } = getGtcoStockEntries();
+  const query = String(document.getElementById('gtco-lot-search')?.value || '').trim().toLowerCase();
+  const statusFilter = document.getElementById('gtco-lot-status-filter')?.value || 'active';
+  const matchSelectedFarmer = !!document.getElementById('gtco-lot-match-farmer')?.checked;
+  const selectedFarmerId = document.getElementById('bill-farmer-select')?.value;
+
+  const pattiLotMap = {};
+  state.bills.forEach(b => {
+    if (b.lotNumber) pattiLotMap[b.lotNumber.toLowerCase()] = b.billNumber;
+  });
+
+  if (statusEl) {
+    const activeCount = entries.filter(e => e.isActive).length;
+    statusEl.innerHTML = found
+      ? `Synced <strong>${entries.length}</strong> Stock Tracker lot(s) (${activeCount} active unsold). Click <strong>Select Lot</strong> to populate Patti.`
+      : `No local Stock Tracker lots found yet. Click <strong>Open Live Stock Tracker ↗</strong> to open the Stock Tracker and click any product/lot, or click <strong>Sync Stock Lots</strong>.`;
+  }
+
+  const filtered = entries.filter(entry => {
+    if (statusFilter === 'active' && !entry.isActive) return false;
+    if (matchSelectedFarmer && selectedFarmerId) {
+      const mFarmer = matchLedgerFarmerByName(entry.farmerName);
+      if (!mFarmer || mFarmer.id !== selectedFarmerId) return false;
+    }
+    if (query) {
+      const hay = `${entry.lotId} ${entry.farmerName} ${entry.commodityName} ${entry.shopName} ${entry.locationName} ${entry.status}`.toLowerCase();
+      if (!hay.includes(query)) return false;
+    }
+    return true;
+  });
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="7" class="py-10 px-4 text-center text-slate-400">
+          ${found ? 'No Stock Tracker lots match your current filter. Uncheck "Match Selected Farmer Only" or switch status to "All Lots".' : 'No Stock Tracker data in this browser yet. Click "Open Live Stock Tracker ↗" above to browse & pick a lot, or enter Lot # manually.'}
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  tbody.innerHTML = filtered.map(entry => {
+    const existingPattiNo = pattiLotMap[entry.lotId.toLowerCase()];
+    const statusBadgeCls = entry.isSold
+      ? 'bg-emerald-100 text-emerald-800 border-emerald-200'
+      : (entry.isWeighed ? 'bg-amber-100 text-amber-800 border-amber-200' : 'bg-slate-100 text-slate-700 border-slate-200');
+
+    return `
+      <tr class="hover:bg-indigo-50/40 transition">
+        <td class="py-2.5 px-3 font-mono font-bold text-indigo-900">
+          ${escapeHtml(entry.lotId)}
+          ${existingPattiNo ? `<span class="block text-[10px] text-emerald-700 font-semibold mt-0.5">Patti: ${escapeHtml(existingPattiNo)}</span>` : ''}
+        </td>
+        <td class="py-2.5 px-3 font-semibold text-slate-900">
+          ${escapeHtml(entry.farmerName)}
+          ${entry.farmerVillage ? `<span class="block text-[10px] font-normal text-slate-500">${escapeHtml(entry.farmerVillage)}</span>` : ''}
+        </td>
+        <td class="py-2.5 px-3 font-medium text-slate-800">${escapeHtml(entry.commodityName)}</td>
+        <td class="py-2.5 px-3 text-slate-600">
+          <span class="font-semibold">${escapeHtml(entry.shopName)}</span>
+          ${entry.locationName ? `<span class="block text-[10px] text-slate-400">${escapeHtml(entry.locationName)}</span>` : ''}
+        </td>
+        <td class="py-2.5 px-3 text-right font-mono">
+          <span class="font-bold text-slate-900">${entry.bags} Bags</span>
+          <span class="block text-[10px] text-slate-500">${entry.netQtyQntl} Qtl</span>
+        </td>
+        <td class="py-2.5 px-3">
+          <span class="inline-block px-2 py-0.5 rounded-full text-[10px] font-bold border ${statusBadgeCls}">${escapeHtml(entry.status)}</span>
+        </td>
+        <td class="py-2.5 px-3 text-right">
+          <button type="button" onclick="selectGtcoStockLot('${escapeHtml(entry.uid)}')" class="px-3 py-1 text-[11px] font-bold rounded-lg bg-indigo-700 hover:bg-indigo-800 text-white cursor-pointer">
+            Select Lot
+          </button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function openExternalStockTrackerPicker() {
+  const sep = GTCO_TRACKER_URL.includes('?') ? '&' : '?';
+  const pickerUrl = `${GTCO_TRACKER_URL}${sep}pickFor=apmc-bills`;
+  const popup = window.open(pickerUrl, 'gtcoStockPicker');
+  if (popup) {
+    try { popup.focus(); } catch (err) {}
+    showToast('Opened GTCO Stock Tracker — click "Select for Bill" or "Sell" on any lot to bring its Lot # here.');
+  } else {
+    window.open(pickerUrl, '_blank');
+  }
+}
+
+function handleGtcoBridgeMessage(msg) {
+  if (!msg || typeof msg !== 'object') return;
+  if (msg.msgId && msg.msgId === lastHandledGtcoBridgeMsgId) return;
+  if (msg.msgId) lastHandledGtcoBridgeMsgId = msg.msgId;
+
+  if (msg.snapshot && Array.isArray(msg.snapshot.inwardLots)) {
+    try {
+      localStorage.setItem(STOCK_TRACKER_STORAGE_KEY, JSON.stringify(msg.snapshot));
+      updateSyncStatusBadge();
+      populateGtcoLotDatalist();
+      const pickerModal = document.getElementById('modal-gtco-lot-picker');
+      if (pickerModal && !pickerModal.classList.contains('hidden')) {
+        renderGtcoLotPickerList();
+      }
+    } catch (err) {}
+  }
+
+  if (msg.type === 'GTCO_SELECT_LOT' && msg.payload) {
+    try { localStorage.removeItem(PENDING_BILL_HANDOFF_KEY); } catch (err) {}
+    applyGtcoLotPayloadToPatti(msg.payload);
+  }
+}
+
+function initGtcoStockBridge() {
+  try {
+    if (typeof BroadcastChannel !== 'undefined' && !gtcoBridgeChannel) {
+      gtcoBridgeChannel = new BroadcastChannel(GTCO_BRIDGE_CHANNEL);
+      gtcoBridgeChannel.onmessage = (evt) => handleGtcoBridgeMessage(evt.data);
+    }
+  } catch (err) {}
+
+  window.addEventListener('message', (evt) => {
+    if (evt && evt.data) handleGtcoBridgeMessage(evt.data);
+  });
+
+  window.addEventListener('storage', (evt) => {
+    if (evt && GTCO_STOCK_STORAGE_KEYS.includes(evt.key)) {
+      updateSyncStatusBadge();
+      populateGtcoLotDatalist();
+    }
+    if (evt && evt.key === PENDING_BILL_HANDOFF_KEY && evt.newValue) {
+      try {
+        const handoff = JSON.parse(evt.newValue);
+        localStorage.removeItem(PENDING_BILL_HANDOFF_KEY);
+        applyGtcoLotPayloadToPatti(handoff);
+      } catch (err) {}
+    }
+  });
+
+  // Check if launched directly with URL handoff (?from=gtco&lotId=...)
+  try {
+    const params = new URLSearchParams(window.location.search || '');
+    if (params.get('from') === 'gtco' && params.get('lotId')) {
+      setTab('bills');
+      applyGtcoLotPayloadToPatti({
+        lotId: params.get('lotId') || '',
+        farmerName: params.get('farmer') || '',
+        commodityName: params.get('commodity') || '',
+        bags: params.get('bags') || '',
+        netQtyQntl: params.get('netQty') || '',
+        weighedRatePerQtl: params.get('weighedRatePerQtl') || ''
+      });
+    }
+  } catch (err) {}
+}
+
+function closeTopOpenModalOnEscape() {
+  const modalOrder = [
+    'modal-gtco-lot-picker',
+    'modal-bill-receipt',
+    'modal-farmer-statement',
+    'modal-link-patti',
+    'modal-new-bill',
+    'modal-record-advance',
+    'modal-farmer-form'
+  ];
+  for (const id of modalOrder) {
+    const el = document.getElementById(id);
+    if (el && !el.classList.contains('hidden')) {
+      closeModal(id);
+      return true;
+    }
+  }
+  return false;
+}
+
+// ==========================================
 // INITIALIZATION & EVENT LISTENERS
 // ==========================================
 
@@ -3936,7 +4577,15 @@ document.addEventListener('DOMContentLoaded', () => {
   populateCommodityDropdowns();
   populateAdvancePurposeDropdowns();
   populateExpenseCategoryDropdowns();
+  populateGtcoLotDatalist();
+  initGtcoStockBridge();
   setTab('dashboard');
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      closeTopOpenModalOnEscape();
+    }
+  });
 
   const today = new Date().toISOString().split('T')[0];
   const advDate = document.getElementById('advance-date');
