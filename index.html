@@ -172,7 +172,7 @@
         </button>
         <button id="nav-bills" onclick="setTab('bills')" class="px-4 py-2 text-xs font-semibold rounded-lg text-slate-600 hover:bg-slate-100 flex items-center space-x-2 transition shrink-0">
           <i data-lucide="receipt" class="w-4 h-4"></i>
-          <span>Patti (पट्टी) &amp; Bills</span>
+          <span>Patti &amp; Commodity Bills</span>
         </button>
         <button id="nav-farmers" onclick="setTab('farmers')" class="px-4 py-2 text-xs font-semibold rounded-lg text-slate-600 hover:bg-slate-100 flex items-center space-x-2 transition shrink-0">
           <i data-lucide="users" class="w-4 h-4"></i>
@@ -714,8 +714,8 @@
               <input type="text" id="new-commodity-name" required placeholder="e.g. Sunflower, Soybean, Cotton" class="w-full text-xs border border-slate-300 rounded-lg p-2 bg-white focus:ring-1 focus:ring-emerald-500">
             </div>
             <div>
-              <label class="block text-xs font-semibold text-slate-700 mb-1">Regional / Vernacular Name</label>
-              <input type="text" id="new-commodity-regional" placeholder="e.g. ಸೂರ್ಯಕಾಂತಿ / ಸೋಯಾಬೀನ್" class="w-full text-xs border border-slate-300 rounded-lg p-2 bg-white focus:ring-1 focus:ring-emerald-500">
+              <label class="block text-xs font-semibold text-slate-700 mb-1">Regional / Trade Alias</label>
+              <input type="text" id="new-commodity-regional" placeholder="e.g. Togari / Kadli / Red Gram" class="w-full text-xs border border-slate-300 rounded-lg p-2 bg-white focus:ring-1 focus:ring-emerald-500">
             </div>
             <div>
               <label class="block text-xs font-semibold text-slate-700 mb-1">Trading Unit</label>
@@ -1068,8 +1068,8 @@
             <i data-lucide="receipt" class="w-5 h-5 text-emerald-700"></i>
           </div>
           <div>
-            <h3 id="modal-patti-title" class="font-bold text-base text-slate-900">Farmer Produce Patti (पट्टी) &amp; Settlement Calculator</h3>
-            <p class="text-xs text-slate-500">Calculate Net Qty × Rate, deduct 1% Adath &amp; ₹10/Bag Hamali, adjust Ledger Advances &amp; extra supplies</p>
+            <h3 id="modal-patti-title" class="font-bold text-base text-slate-900">Farmer Produce Patti &amp; Settlement Calculator</h3>
+            <p class="text-xs text-slate-500">Calculate Net Qty × Rate, deduct 1% Adath &amp; ₹10/Bag Hamali, adjust Ledger Advances &amp; extra supplies (Press Enter to move to next field)</p>
           </div>
         </div>
         <button type="button" onclick="closeModal('modal-new-bill')" class="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer">
@@ -1077,13 +1077,13 @@
         </button>
       </div>
 
-      <form onsubmit="handleSaveBill(event)" class="p-5 space-y-4">
+      <form id="patti-form" onsubmit="event.preventDefault(); return false;" onkeydown="handlePattiFormKeyDown(event)" class="p-5 space-y-4">
         <input type="hidden" id="bill-edit-id" value="">
 
         <!-- 1. Farmer & Meta Grid -->
         <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
           <div class="md:col-span-2">
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Select Farmer (किसान) *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Select Farmer *</label>
             <select id="bill-farmer-select" required onchange="onBillFarmerSelected(this.value)" class="w-full text-xs border border-slate-300 rounded-lg p-2.5 bg-white focus:ring-1 focus:ring-emerald-500">
               <!-- Populated by JS -->
             </select>
@@ -1093,7 +1093,7 @@
             <input type="text" id="bill-number" required class="w-full text-xs font-mono font-bold border border-slate-300 rounded-lg p-2.5">
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Patti Date (दिनांक) *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Patti Date *</label>
             <input type="date" id="bill-date" required class="w-full text-xs border border-slate-300 rounded-lg p-2.5">
           </div>
         </div>
@@ -1103,14 +1103,14 @@
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center space-x-1.5">
               <i data-lucide="wheat" class="w-4 h-4 text-emerald-700"></i>
-              <span>Step 1: Produce Weighment &amp; Total Patti Amount (जिन्स व कुल पट्टी राशि)</span>
+              <span>Step 1: Produce Weighment &amp; Total Patti Amount</span>
             </div>
             <span id="bill-gross-formula-hint" class="text-[11px] font-mono text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">Net Qty × Rate</span>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div>
-              <label class="block text-xs font-medium text-slate-600 mb-1">Commodity (फसल) *</label>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Commodity *</label>
               <select id="bill-commodity" required class="w-full text-xs border border-slate-300 rounded-lg p-2 bg-white">
                 <option value="Tur (Pigeon Pea)">Tur (Pigeon Pea)</option>
                 <option value="Moog (Green Gram)" selected>Moog (Green Gram)</option>
@@ -1120,12 +1120,12 @@
             </div>
 
             <div>
-              <label class="block text-xs font-medium text-slate-600 mb-1">No. of Bags (बोरी संख्या)</label>
+              <label class="block text-xs font-medium text-slate-600 mb-1">No. of Bags</label>
               <input type="number" id="bill-bags" min="0" step="any" placeholder="0" oninput="onPattiBagsOrChargesChanged()" class="w-full text-xs font-mono font-bold border border-slate-300 rounded-lg p-2 bg-white">
             </div>
 
             <div>
-              <label class="block text-xs font-medium text-slate-600 mb-1">Net Quantity (शुद्ध वजन)</label>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Net Quantity</label>
               <div class="flex items-center space-x-1">
                 <input type="number" id="bill-quantity" min="0" step="any" placeholder="0" oninput="calculateBillGross()" class="w-full text-xs font-mono border border-slate-300 rounded-lg p-2 bg-white">
                 <select id="bill-unit" onchange="calculateBillGross()" class="text-xs border border-slate-300 rounded-lg p-2 bg-white">
@@ -1137,7 +1137,7 @@
             </div>
 
             <div>
-              <label class="block text-xs font-medium text-slate-600 mb-1">Rate ₹ / Unit (भाव)</label>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Rate (₹ / Unit)</label>
               <input type="number" id="bill-rate" min="0" step="any" placeholder="0" oninput="calculateBillGross()" class="w-full text-xs font-mono border border-slate-300 rounded-lg p-2 bg-white">
             </div>
 
@@ -1151,7 +1151,7 @@
           <div class="pt-3 border-t border-slate-200 grid grid-cols-1 md:grid-cols-3 gap-3 items-center">
             <div class="p-2.5 rounded-lg bg-white border border-amber-200 flex items-center justify-between gap-2">
               <div>
-                <div class="text-[11px] font-bold text-slate-700">Adath / Commission (आढ़त %)</div>
+                <div class="text-[11px] font-bold text-slate-700">Adath / Commission (%)</div>
                 <div class="flex items-center space-x-1 mt-1">
                   <input type="number" id="bill-adath-rate" min="0" max="100" step="0.1" value="1" oninput="onPattiBagsOrChargesChanged()" class="w-16 text-xs font-mono font-bold border border-slate-300 rounded px-1.5 py-1 text-right">
                   <span class="text-xs text-slate-500 font-semibold">% of Total</span>
@@ -1165,7 +1165,7 @@
 
             <div class="p-2.5 rounded-lg bg-white border border-amber-200 flex items-center justify-between gap-2">
               <div>
-                <div class="text-[11px] font-bold text-slate-700">Hamali / Bagging (हमाली)</div>
+                <div class="text-[11px] font-bold text-slate-700">Hamali / Bagging</div>
                 <div class="flex items-center space-x-1 mt-1">
                   <span class="text-xs text-slate-500">₹</span>
                   <input type="number" id="bill-hamali-rate" min="0" step="any" value="10" oninput="onPattiBagsOrChargesChanged()" class="w-16 text-xs font-mono font-bold border border-slate-300 rounded px-1.5 py-1 text-right">
@@ -1192,7 +1192,7 @@
         <div id="bill-farmer-outstanding-section" class="hidden space-y-2.5">
           <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center space-x-2">
-              <span class="text-xs font-bold text-slate-800 uppercase tracking-wider">Step 2: Farmer Ledger Advances (खाता उधारी / अग्रिम):</span>
+              <span class="text-xs font-bold text-slate-800 uppercase tracking-wider">Step 2: Farmer Ledger Advances:</span>
               <span id="bill-farmer-total-outstanding" class="font-mono font-bold text-xs text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">₹0</span>
             </div>
             <div class="flex flex-wrap items-center gap-1.5">
@@ -1251,15 +1251,15 @@
         <!-- 5. Live Complete Settlement Calculation Card -->
         <div class="p-4 rounded-xl border border-emerald-300 bg-emerald-50/50 space-y-1.5">
           <div class="flex justify-between text-xs text-slate-700">
-            <span>Gross Produce Value (कुल उपज मूल्य):</span>
+            <span>Gross Produce Value:</span>
             <span id="calc-gross-value" class="font-mono font-bold text-slate-900">₹0</span>
           </div>
           <div class="flex justify-between text-xs text-amber-800">
-            <span>Less: Adath / Commission (<span id="calc-adath-pct-label">1</span>% आढ़त):</span>
+            <span>Less: Adath / Commission (<span id="calc-adath-pct-label">1</span>%):</span>
             <span id="calc-adath-amount" class="font-mono font-semibold">- ₹0</span>
           </div>
           <div class="flex justify-between text-xs text-amber-800">
-            <span>Less: Hamali (<span id="calc-hamali-desc-label">0 bags × ₹10</span> हमाली):</span>
+            <span>Less: Hamali (<span id="calc-hamali-desc-label">0 bags × ₹10</span>):</span>
             <span id="calc-hamali-amount" class="font-mono font-semibold">- ₹0</span>
           </div>
           <div class="flex justify-between text-xs font-bold text-emerald-900 pt-1 border-t border-emerald-200/80">
@@ -1267,7 +1267,7 @@
             <span id="calc-net-after-mandi" class="font-mono">₹0</span>
           </div>
           <div class="flex justify-between text-xs text-amber-900 pt-1">
-            <span>Less: Selected Ledger Advances (चयनित अग्रिम कटौती):</span>
+            <span>Less: Selected Ledger Advances:</span>
             <span id="calc-ledger-advances-deducted" class="font-mono font-semibold">- ₹0</span>
           </div>
           <div class="flex justify-between text-xs text-amber-900">
@@ -1275,14 +1275,14 @@
             <span id="calc-spot-deducted" class="font-mono font-semibold">- ₹0</span>
           </div>
           <div class="flex justify-between text-xs text-amber-950 font-bold">
-            <span>Less: Total Advances &amp; Supplies Deducted (कुल उधारी कटौती):</span>
+            <span>Less: Total Advances &amp; Supplies Deducted:</span>
             <span id="calc-total-deducted" class="font-mono">- ₹0</span>
           </div>
 
           <div id="calc-warning-msg" class="hidden p-2 rounded-lg bg-red-100 border border-red-300 text-red-800 text-xs font-semibold"></div>
 
           <div class="pt-2 border-t-2 border-emerald-300 flex justify-between items-center text-sm font-extrabold">
-            <span class="text-emerald-950">NET CASH PAYABLE TO FARMER (किसान को शुद्ध भुगतान):</span>
+            <span class="text-emerald-950">NET CASH PAYABLE TO FARMER:</span>
             <span id="calc-net-payable" class="font-mono text-lg text-emerald-700">₹0</span>
           </div>
           <div class="pt-1 border-t border-dashed border-emerald-200 flex justify-between text-[11px] text-slate-600 font-mono">
@@ -1292,17 +1292,26 @@
         </div>
 
         <div>
-          <label class="block text-xs font-semibold text-slate-700 mb-1">Patti Notes / APMC Mandi Remark (टिप्पणी)</label>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Patti Notes / APMC Mandi Remark</label>
           <input type="text" id="bill-notes" placeholder="e.g. Tur Patti settled after 1% Adath, Hamali & all advances" class="w-full text-xs border border-slate-300 rounded-lg p-2.5">
         </div>
 
-        <div class="pt-3 border-t border-slate-100 flex items-center justify-end space-x-2">
-          <button type="button" onclick="closeModal('modal-new-bill')" class="px-4 py-2 text-xs font-semibold rounded-lg text-slate-600 hover:bg-slate-100 transition cursor-pointer">
-            Cancel
-          </button>
-          <button type="submit" id="btn-submit-patti" class="px-5 py-2 text-xs font-bold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white transition shadow-sm cursor-pointer">
-            Generate Patti &amp; Settle Advances
-          </button>
+        <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 sticky bottom-0 bg-white pb-1">
+          <div class="text-[11px] text-slate-500">
+            Tip: Pressing <kbd class="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-300 font-mono text-[10px]">Enter</kbd> moves to the next field without submitting.
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="closeModal('modal-new-bill')" class="px-4 py-2 text-xs font-semibold rounded-lg text-slate-600 hover:bg-slate-100 transition cursor-pointer">
+              Cancel
+            </button>
+            <button type="button" id="btn-save-stay-patti" onclick="savePatti('stay')" class="px-4 py-2 text-xs font-bold rounded-lg border border-emerald-600 text-emerald-800 bg-emerald-50 hover:bg-emerald-100 transition cursor-pointer">
+              Save &amp; Keep Editing
+            </button>
+            <button type="button" id="btn-submit-patti" onclick="savePatti('proceed')" class="px-5 py-2 text-xs font-bold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white transition shadow-sm flex items-center space-x-1.5 cursor-pointer">
+              <span>Save &amp; Proceed</span>
+              <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+            </button>
+          </div>
         </div>
       </form>
     </div>
@@ -1332,19 +1341,18 @@
       <div class="p-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 no-print">
         <div class="text-xs font-bold text-slate-700 flex items-center space-x-2">
           <i data-lucide="printer" class="w-4 h-4 text-emerald-700"></i>
-          <span>Official APMC Mandi Patti (पट्टी) Receipt</span>
+          <span>Official APMC Mandi Patti Receipt</span>
         </div>
         <div class="flex flex-wrap items-center gap-2">
-          <div class="inline-flex rounded-lg border border-slate-300 bg-white p-0.5 text-[11px] font-semibold">
-            <button type="button" id="receipt-lang-bi" onclick="setReceiptLang('bilingual')" class="px-2 py-1 rounded bg-emerald-700 text-white cursor-pointer">Eng + हिन्दी</button>
-            <button type="button" id="receipt-lang-hi" onclick="setReceiptLang('hi')" class="px-2 py-1 rounded text-slate-600 hover:bg-slate-100 cursor-pointer">हिन्दी</button>
-            <button type="button" id="receipt-lang-en" onclick="setReceiptLang('en')" class="px-2 py-1 rounded text-slate-600 hover:bg-slate-100 cursor-pointer">English</button>
-          </div>
-          <button onclick="window.print()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white flex items-center space-x-1 shadow-xs cursor-pointer">
+          <button type="button" onclick="editCurrentReceiptPatti()" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-blue-300 bg-blue-50 hover:bg-blue-100 text-blue-800 flex items-center space-x-1 shadow-xs cursor-pointer">
+            <i data-lucide="edit-2" class="w-3.5 h-3.5"></i>
+            <span>Edit Patti</span>
+          </button>
+          <button type="button" onclick="window.print()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white flex items-center space-x-1 shadow-xs cursor-pointer">
             <i data-lucide="printer" class="w-3.5 h-3.5"></i>
             <span>Print Patti</span>
           </button>
-          <button onclick="closeModal('modal-bill-receipt')" class="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer">
+          <button type="button" onclick="closeModal('modal-bill-receipt')" class="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer">
             <i data-lucide="x" class="w-5 h-5"></i>
           </button>
         </div>

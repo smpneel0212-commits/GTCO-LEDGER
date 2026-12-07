@@ -1,6 +1,6 @@
 /**
  * GTCO-LEDGER - Commodity Trader Advance & Bill Settlement Platform
- * Official APMC Mandi pulse merchant ledger for Gururaj Trading Company (GTCO).
+ * Official APMC Mandi pulse merchant ledger for M/S. M.C. Patil Traders (GTCO).
  * Initialized with 100% authentic records extracted from the ledger workbook:
  * - 189 Farmer Accounts
  * - 1,432 Advances (Cash, Seeds, Fertilizer, DAP, Cutting Machine, Old Lekka)
@@ -17,13 +17,13 @@ const PAISABHAI_STORAGE_KEY = 'paisabhai_ledger_store_v3';
 const STOCK_TRACKER_STORAGE_KEY = 'gtco_stock_tracker_v3';
 
 const DEFAULT_COMMODITIES = [
-  { id: 'comm-tur', name: 'Tur (Pigeon Pea)', regionalName: 'ತೊಗರಿ / तुवर', unit: 'Quintals', badgeClass: 'commodity-tur', icon: 'wheat' },
-  { id: 'comm-moong', name: 'Moog (Green Gram)', regionalName: 'ಹೆಸರು ಕಾಳು / मूँग', unit: 'Quintals', badgeClass: 'commodity-moong', icon: 'sprout' },
-  { id: 'comm-chana', name: 'Chana / Kadli (Chickpea)', regionalName: 'ಕಡಲೆ / चना', unit: 'Quintals', badgeClass: 'commodity-chana', icon: 'circle-dot' },
-  { id: 'comm-urad', name: 'Urad / Udd (Black Gram)', regionalName: 'ಉದ್ದಿನ ಕಾಳು / उड़द', unit: 'Quintals', badgeClass: 'commodity-urad', icon: 'box' },
-  { id: 'comm-soybean', name: 'Soybean', regionalName: 'ಸೋಯಾಬೀನ್ / सोयाबीन', unit: 'Quintals', badgeClass: 'commodity-custom', icon: 'sprout' },
-  { id: 'comm-cotton', name: 'Cotton', regionalName: 'ಹತ್ತಿ / कपास', unit: 'Quintals', badgeClass: 'commodity-custom', icon: 'package' },
-  { id: 'comm-produce', name: 'Commodity Produce', regionalName: 'ಇತರೆ ಧಾನ್ಯ / अन्य', unit: 'Quintals', badgeClass: 'commodity-custom', icon: 'package' }
+  { id: 'comm-tur', name: 'Tur (Pigeon Pea)', regionalName: 'Red Gram / Togari', unit: 'Quintals', badgeClass: 'commodity-tur', icon: 'wheat' },
+  { id: 'comm-moong', name: 'Moog (Green Gram)', regionalName: 'Green Gram / Hesaru', unit: 'Quintals', badgeClass: 'commodity-moong', icon: 'sprout' },
+  { id: 'comm-chana', name: 'Chana / Kadli (Chickpea)', regionalName: 'Bengal Gram / Kadli', unit: 'Quintals', badgeClass: 'commodity-chana', icon: 'circle-dot' },
+  { id: 'comm-urad', name: 'Urad / Udd (Black Gram)', regionalName: 'Black Gram / Udd', unit: 'Quintals', badgeClass: 'commodity-urad', icon: 'box' },
+  { id: 'comm-soybean', name: 'Soybean', regionalName: 'Soyabean', unit: 'Quintals', badgeClass: 'commodity-custom', icon: 'sprout' },
+  { id: 'comm-cotton', name: 'Cotton', regionalName: 'Kapas', unit: 'Quintals', badgeClass: 'commodity-custom', icon: 'package' },
+  { id: 'comm-produce', name: 'Commodity Produce', regionalName: 'General Harvest Produce', unit: 'Quintals', badgeClass: 'commodity-custom', icon: 'package' }
 ];
 
 const DEFAULT_EXPENSE_CATEGORIES = [
@@ -106,7 +106,6 @@ let activeBillDeductions = {};
 let pattiSpotDeductions = [];
 let editingBillId = null;
 let activeReceiptBillId = null;
-let pattiReceiptLang = 'bilingual'; // 'bilingual' | 'hi' | 'en'
 let selectedAdvancesForPatti = [];
 let visibleUnpaidAdvanceIdsOnPage = [];
 
@@ -177,6 +176,13 @@ function loadState() {
       state.expenses = parsed.expenses || [];
       state.customCommodities = parsed.customCommodities || [];
       state.commodities = (parsed.commodities && parsed.commodities.length > 0) ? parsed.commodities : JSON.parse(JSON.stringify(DEFAULT_COMMODITIES));
+      // Normalize any legacy non-Latin default commodity aliases back to English
+      state.commodities.forEach(c => {
+        if (c.regionalName && /[\u0900-\u097F\u0C80-\u0CFF]/.test(c.regionalName)) {
+          const defMatch = DEFAULT_COMMODITIES.find(d => d.id === c.id || d.name === c.name);
+          c.regionalName = defMatch ? defMatch.regionalName : '';
+        }
+      });
       state.expenseCategories = (parsed.expenseCategories && parsed.expenseCategories.length > 0) ? parsed.expenseCategories : [...DEFAULT_EXPENSE_CATEGORIES];
       state.advancePurposes = (parsed.advancePurposes && parsed.advancePurposes.length > 0) ? parsed.advancePurposes : JSON.parse(JSON.stringify(DEFAULT_ADVANCE_PURPOSES));
     } else {
@@ -1130,8 +1136,9 @@ function renderBillsLedger() {
               <i data-lucide="receipt" class="w-3.5 h-3.5"></i>
               <span>Patti</span>
             </button>
-            <button onclick="openEditBillModal('${bill.id}')" class="text-slate-400 hover:text-blue-600 p-1 rounded transition cursor-pointer" title="Edit Patti / Add Advances">
+            <button onclick="openEditBillModal('${bill.id}')" class="inline-flex items-center space-x-1 bg-blue-50 hover:bg-blue-100 text-blue-800 text-xs font-semibold px-2.5 py-1 rounded transition border border-blue-200 cursor-pointer" title="Edit Patti / Add More Details">
               <i data-lucide="edit-2" class="w-3.5 h-3.5"></i>
+              <span>Edit</span>
             </button>
             <button onclick="deleteBill('${bill.id}')" class="text-slate-400 hover:text-red-600 p-1 rounded transition cursor-pointer" title="Delete Patti">
               <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
@@ -1945,6 +1952,36 @@ function confirmLinkAdvancesToPatti(billId) {
 // PATTI (PRODUCE BILL) & ADVANCE DEDUCTION ENGINE
 // ==========================================
 
+function handlePattiFormKeyDown(e) {
+  if (e.key !== 'Enter') return;
+  const tag = (e.target && e.target.tagName) ? e.target.tagName.toUpperCase() : '';
+  if (tag === 'TEXTAREA' || tag === 'BUTTON') return;
+
+  // Never submit or close the Patti modal when Enter is pressed in an input field
+  e.preventDefault();
+  e.stopPropagation();
+
+  // Trigger live calculation update
+  calculateBillGross();
+
+  const form = document.getElementById('patti-form');
+  if (!form) return;
+
+  const focusables = [...form.querySelectorAll('input:not([type="hidden"]):not([disabled]), select:not([disabled])')]
+    .filter(el => el.offsetParent !== null);
+
+  const idx = focusables.indexOf(e.target);
+  if (idx !== -1 && idx + 1 < focusables.length) {
+    focusables[idx + 1].focus();
+    if (focusables[idx + 1].select && focusables[idx + 1].tagName === 'INPUT') {
+      try { focusables[idx + 1].select(); } catch (err) {}
+    }
+  } else {
+    const stayBtn = document.getElementById('btn-save-stay-patti');
+    if (stayBtn) stayBtn.focus();
+  }
+}
+
 function openNewBillModal(preselectedFarmerId = '', preselectedAdvanceIds = []) {
   editingBillId = null;
   pattiSpotDeductions = [];
@@ -1953,9 +1990,9 @@ function openNewBillModal(preselectedFarmerId = '', preselectedAdvanceIds = []) 
   populateFarmerDropdown('bill-farmer-select', preselectedFarmerId);
 
   const titleEl = document.getElementById('modal-patti-title');
-  if (titleEl) titleEl.innerText = 'Farmer Produce Patti (पट्टी) & Settlement Calculator';
+  if (titleEl) titleEl.innerText = 'Farmer Produce Patti & Settlement Calculator';
   const btnSubmit = document.getElementById('btn-submit-patti');
-  if (btnSubmit) btnSubmit.innerText = 'Generate Patti & Settle Advances';
+  if (btnSubmit) btnSubmit.innerHTML = '<span>Save &amp; Proceed</span><i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>';
 
   document.getElementById('bill-edit-id').value = '';
   document.getElementById('bill-number').value = getNextBillNumber();
@@ -2005,7 +2042,7 @@ function openEditBillModal(billId) {
   const titleEl = document.getElementById('modal-patti-title');
   if (titleEl) titleEl.innerText = `Edit Patti (${bill.billNumber})`;
   const btnSubmit = document.getElementById('btn-submit-patti');
-  if (btnSubmit) btnSubmit.innerText = 'Save Patti Changes & Update Advances';
+  if (btnSubmit) btnSubmit.innerHTML = '<span>Save &amp; Proceed</span><i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>';
 
   document.getElementById('bill-edit-id').value = bill.id;
   document.getElementById('bill-number').value = bill.billNumber || '';
@@ -2506,8 +2543,11 @@ function revertBillSettlement(bill) {
 }
 
 function handleSaveBill(e) {
-  e.preventDefault();
+  if (e && e.preventDefault) e.preventDefault();
+  savePatti('proceed');
+}
 
+function savePatti(mode = 'proceed') {
   const farmerId = document.getElementById('bill-farmer-select').value;
   if (!farmerId) {
     alert('Please select a farmer.');
@@ -2614,7 +2654,8 @@ function handleSaveBill(e) {
   const spotDeductions = [];
   let spotDeductionsTotal = 0;
   const cleanSpotRows = pattiSpotDeductions
-    .map(r => ({
+    .map((r, i) => ({
+      id: r.id || ('spot-' + i + '-' + Date.now()),
       category: r.category || 'Cash / Money',
       description: (r.description || '').trim() || (r.category || 'Spot Supply'),
       amount: Math.round((parseFloat(r.amount) || 0) * 100) / 100
@@ -2656,6 +2697,7 @@ function handleSaveBill(e) {
     }
 
     spotDeductions.push({
+      id: item.id,
       category: item.category,
       description: item.description,
       amount: item.amount,
@@ -2718,13 +2760,32 @@ function handleSaveBill(e) {
     return a && a.status !== 'PAID' && (Number(a.unpaidBalance) || 0) > 0;
   });
 
-  editingBillId = null;
   saveState();
-  closeModal('modal-new-bill');
   renderActiveView();
 
-  showToast(`Patti ${billNumber} ${oldBill ? 'updated' : 'created'}! Net Cash Paid: ${formatINR(netPayableCash)}`);
+  if (mode === 'stay') {
+    editingBillId = pattiObj.id;
+    document.getElementById('bill-edit-id').value = pattiObj.id;
+    const titleEl = document.getElementById('modal-patti-title');
+    if (titleEl) titleEl.innerText = `Edit Patti (${pattiObj.billNumber})`;
+    pattiSpotDeductions = spotDeductions.map((s, idx) => ({
+      id: s.id || ('spot-' + idx + '-' + Date.now()),
+      category: s.category,
+      description: s.description,
+      amount: s.amount,
+      linkedAdvanceId: s.linkedAdvanceId || null
+    }));
+    renderPattiSpotRows();
+    onBillFarmerSelected(farmerId, true);
+    showToast(`Patti ${billNumber} saved! You can continue editing or click Save & Proceed.`);
+    return pattiObj;
+  }
+
+  editingBillId = null;
+  closeModal('modal-new-bill');
+  showToast(`Patti ${billNumber} ${oldBill ? 'updated' : 'saved'}! Net Cash Paid: ${formatINR(netPayableCash)}`);
   viewBillReceipt(pattiObj.id);
+  return pattiObj;
 }
 
 function deleteBill(billId) {
@@ -2754,24 +2815,11 @@ function viewBillReceiptByRef(billId, billNumber) {
   viewBillReceipt(bill.id);
 }
 
-function setReceiptLang(lang) {
-  pattiReceiptLang = lang;
-  const btns = {
-    bilingual: document.getElementById('receipt-lang-bi'),
-    hi: document.getElementById('receipt-lang-hi'),
-    en: document.getElementById('receipt-lang-en')
-  };
-  Object.entries(btns).forEach(([key, el]) => {
-    if (!el) return;
-    if (key === lang) {
-      el.className = 'px-2 py-1 rounded bg-emerald-700 text-white cursor-pointer';
-    } else {
-      el.className = 'px-2 py-1 rounded text-slate-600 hover:bg-slate-100 cursor-pointer';
-    }
-  });
-  if (activeReceiptBillId) {
-    viewBillReceipt(activeReceiptBillId);
-  }
+function editCurrentReceiptPatti() {
+  if (!activeReceiptBillId) return;
+  const billId = activeReceiptBillId;
+  closeModal('modal-bill-receipt');
+  openEditBillModal(billId);
 }
 
 function viewBillReceipt(billId) {
@@ -2792,12 +2840,6 @@ function viewBillReceipt(billId) {
     ? Number(bill.netAfterMandiCharges)
     : Math.max(0, (Number(bill.grossAmount) || 0) - adathAmt - hamaliAmt);
 
-  const T = (en, hi) => {
-    if (pattiReceiptLang === 'hi') return hi;
-    if (pattiReceiptLang === 'en') return en;
-    return `${en} <span class="text-slate-500 font-normal">(${hi})</span>`;
-  };
-
   const container = document.getElementById('receipt-content');
   if (!container) return;
 
@@ -2805,38 +2847,38 @@ function viewBillReceipt(billId) {
     <div class="print-area bg-white p-6 max-w-2xl mx-auto border border-slate-200 rounded-xl shadow-sm text-slate-800">
       <div class="text-center pb-4 border-b-2 border-emerald-800">
         <h2 class="text-xl font-extrabold text-emerald-900 tracking-wide uppercase">
-          ${pattiReceiptLang === 'hi' ? 'गुरुराज ट्रेडिंग कंपनी (GTCO)' : (pattiReceiptLang === 'en' ? 'GURURAJ TRADING COMPANY (GTCO)' : 'GURURAJ TRADING COMPANY (GTCO) • गुरुराज ट्रेडिंग कंपनी')}
+          M/S. M.C. PATIL TRADERS
         </h2>
-        <div class="text-xs text-slate-600 font-medium">
-          ${pattiReceiptLang === 'hi' ? 'कृषि उपज एवं अनाज व्यापारी • APMC मंडी' : 'Agricultural Pulse & Grain Merchant • APMC Mandi'}
+        <div class="text-xs text-slate-600 font-semibold">
+          General Merchants &amp; Commission Agents • APMC Mandi (GTCO)
         </div>
-        <div class="text-[11px] text-slate-500 mt-0.5">Mandi Yard, Neelahalli • Phone: +91 94481 00000</div>
+        <div class="text-[11px] text-slate-500 mt-0.5">Shop No. 75, APMC Yard, Sedam / Neelahalli • Cell: +91 81213 01555</div>
         <div class="mt-2 inline-block px-3 py-0.5 bg-emerald-100 text-emerald-900 text-xs font-bold rounded-full">
-          ${pattiReceiptLang === 'hi' ? 'किसान विक्रय पट्टी एवं उधारी चुकता रसीद' : (pattiReceiptLang === 'en' ? 'PRODUCE PATTI & ADVANCE SETTLEMENT BILL' : 'PRODUCE PATTI & ADVANCE SETTLEMENT • किसान विक्रय पट्टी रसीद')}
+          FARMER PRODUCE PATTI &amp; ADVANCE SETTLEMENT BILL
         </div>
       </div>
 
       <div class="grid grid-cols-2 gap-4 my-4 text-xs">
         <div>
-          <div class="text-slate-500 font-medium">${T('Farmer Name', 'किसान का नाम')}:</div>
+          <div class="text-slate-500 font-medium">Farmer Name:</div>
           <div class="font-bold text-sm text-slate-900">${escapeHtml(bill.farmerName)}</div>
-          <div>${T('Village', 'गाँव')}: <span class="font-medium">${escapeHtml(bill.farmerVillage || (farmer ? farmer.village : 'Neelahalli Mandi'))}</span></div>
+          <div>Village: <span class="font-medium">${escapeHtml(bill.farmerVillage || (farmer ? farmer.village : 'Neelahalli Mandi'))}</span></div>
         </div>
         <div class="text-right">
-          <div>${T('Patti No.', 'पट्टी क्र.')}: <span class="font-mono font-bold text-sm text-emerald-800">${escapeHtml(bill.billNumber)}</span></div>
-          <div>${T('Date', 'दिनांक')}: <span class="font-medium">${formatDate(bill.date)}</span></div>
-          <div>${T('Mode', 'भुगतान माध्यम')}: <span class="font-medium">${T('Produce Settlement & Cash', 'फसल समायोजन व नकद')}</span></div>
+          <div>Patti No.: <span class="font-mono font-bold text-sm text-emerald-800">${escapeHtml(bill.billNumber)}</span></div>
+          <div>Date: <span class="font-medium">${formatDate(bill.date)}</span></div>
+          <div>Mode: <span class="font-medium">Produce Settlement &amp; Cash</span></div>
         </div>
       </div>
 
       <table class="w-full text-xs border border-slate-200 mb-4">
         <thead class="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
           <tr>
-            <th class="py-2 px-3 text-left">${T('Commodity', 'फसल / जिन्स')}</th>
-            <th class="py-2 px-3 text-right">${T('Bags', 'बोरी')}</th>
-            <th class="py-2 px-3 text-right">${T('Net Qty', 'शुद्ध वजन')}</th>
-            <th class="py-2 px-3 text-right">${T('Rate', 'भाव')}</th>
-            <th class="py-2 px-3 text-right">${T('Gross Total', 'कुल राशि')}</th>
+            <th class="py-2 px-3 text-left">Commodity</th>
+            <th class="py-2 px-3 text-right">Bags</th>
+            <th class="py-2 px-3 text-right">Net Qty</th>
+            <th class="py-2 px-3 text-right">Rate</th>
+            <th class="py-2 px-3 text-right">Gross Total</th>
           </tr>
         </thead>
         <tbody>
@@ -2853,18 +2895,18 @@ function viewBillReceipt(billId) {
       <!-- Ledger Advance Deductions Table -->
       <div class="mb-3">
         <div class="text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center justify-between">
-          <span>${T('Ledger Advances Deducted', 'खाते की उधारी / अग्रिम कटौती')}:</span>
+          <span>Ledger Advances Deducted:</span>
           <span class="text-emerald-800 font-mono">${formatINR(bill.ledgerAdvancesDeducted ?? deductions.reduce((s, d) => s + (Number(d.amountDeducted) || 0), 0))}</span>
         </div>
         ${deductions.length > 0 ? `
           <table class="w-full text-[11px] border border-slate-200">
             <thead class="bg-amber-50/70 text-slate-700 border-b border-slate-200">
               <tr>
-                <th class="py-1 px-2 text-left">${T('Adv #', 'क्र.')}</th>
-                <th class="py-1 px-2 text-left">${T('Purpose / Supply', 'विवरण / सामान')}</th>
-                <th class="py-1 px-2 text-right">${T('Original', 'मूल राशि')}</th>
-                <th class="py-1 px-2 text-right">${T('Deducted', 'कटौती')}</th>
-                <th class="py-1 px-2 text-right">${T('Leftover', 'बाकी')}</th>
+                <th class="py-1 px-2 text-left">Adv #</th>
+                <th class="py-1 px-2 text-left">Purpose / Supply</th>
+                <th class="py-1 px-2 text-right">Original</th>
+                <th class="py-1 px-2 text-right">Deducted</th>
+                <th class="py-1 px-2 text-right">Leftover</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
@@ -2881,7 +2923,7 @@ function viewBillReceipt(billId) {
           </table>
         ` : `
           <div class="text-xs text-slate-400 italic p-2 bg-slate-50 border border-slate-200 rounded">
-            ${T('No ledger advances selected in this Patti.', 'इस पट्टी में कोई खाता उधारी नहीं काटी गई।')}
+            No ledger advances selected in this Patti.
           </div>
         `}
       </div>
@@ -2889,15 +2931,15 @@ function viewBillReceipt(billId) {
       ${spotList.length > 0 ? `
         <div class="mb-4">
           <div class="text-xs font-bold text-amber-900 uppercase tracking-wider mb-1.5 flex items-center justify-between">
-            <span>${T('Additional Cash / Fertilizer / Pesticide Items', 'अतिरिक्त नकद / खाद / कीटनाशक कटौती')}:</span>
+            <span>Additional Cash / Fertilizer / Pesticide Items:</span>
             <span class="text-amber-800 font-mono">${formatINR(spotList.reduce((s, x) => s + (Number(x.amount) || 0), 0))}</span>
           </div>
           <table class="w-full text-[11px] border border-amber-200">
             <thead class="bg-amber-50 text-amber-900 border-b border-amber-200">
               <tr>
-                <th class="py-1 px-2 text-left">${T('Type', 'प्रकार')}</th>
-                <th class="py-1 px-2 text-left">${T('Description / Item', 'विवरण')}</th>
-                <th class="py-1 px-2 text-right">${T('Amount', 'राशि')}</th>
+                <th class="py-1 px-2 text-left">Type</th>
+                <th class="py-1 px-2 text-left">Description / Item</th>
+                <th class="py-1 px-2 text-right">Amount</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-amber-100">
@@ -2915,58 +2957,58 @@ function viewBillReceipt(billId) {
 
       <div class="bg-slate-50 p-3.5 rounded-lg border border-slate-200 space-y-1.5 text-xs mb-4">
         <div class="flex justify-between">
-          <span class="text-slate-600">${T('Gross Produce Sale Value', 'कुल उपज राशि')}:</span>
+          <span class="text-slate-600">Gross Produce Sale Value:</span>
           <span class="font-mono font-bold text-slate-800">${formatINR(bill.grossAmount)}</span>
         </div>
         ${adathAmt > 0 || adathRate > 0 ? `
           <div class="flex justify-between text-amber-800">
-            <span>${T(`Less: Adath / Commission (${adathRate}%)`, `घटाव: आढ़त / कमीशन (${adathRate}%)`)}:</span>
+            <span>Less: Adath / Commission (${adathRate}%):</span>
             <span class="font-mono font-semibold">- ${formatINR(adathAmt)}</span>
           </div>
         ` : ''}
         ${hamaliAmt > 0 || bags > 0 ? `
           <div class="flex justify-between text-amber-800">
-            <span>${T(`Less: Hamali (${bags} Bags × ₹${hamaliRate})`, `घटाव: हमाली (${bags} बोरी × ₹${hamaliRate})`)}:</span>
+            <span>Less: Hamali (${bags} Bags × ₹${hamaliRate}):</span>
             <span class="font-mono font-semibold">- ${formatINR(hamaliAmt)}</span>
           </div>
         ` : ''}
         ${(adathAmt > 0 || hamaliAmt > 0) ? `
           <div class="flex justify-between font-bold text-slate-800 pt-1 border-t border-slate-200">
-            <span>${T('Net Produce Value After Mandi Charges', 'मंडी खर्च बाद शुद्ध राशि')}:</span>
+            <span>Net Produce Value After Mandi Charges:</span>
             <span class="font-mono">${formatINR(netAfterMandi)}</span>
           </div>
         ` : ''}
         <div class="flex justify-between text-amber-900 font-semibold">
-          <span>${T('Less: Total Advances & Supplies Deducted', 'घटाव: कुल अग्रिम व सामान कटौती')}:</span>
+          <span>Less: Total Advances &amp; Supplies Deducted:</span>
           <span class="font-mono">- ${formatINR(totalAdvDed)}</span>
         </div>
         <div class="pt-2 border-t-2 border-emerald-400 flex justify-between items-center text-sm bg-emerald-50/80 p-2 rounded">
-          <span class="font-extrabold text-emerald-950">${T('NET CASH PAYABLE TO FARMER', 'किसान को शुद्ध देय राशि')}:</span>
+          <span class="font-extrabold text-emerald-950">NET CASH PAYABLE TO FARMER:</span>
           <span class="font-mono font-extrabold text-base text-emerald-700">${formatINR(bill.netPayableCash)}</span>
         </div>
         ${(bill.excessShortfall || 0) > 0 ? `
           <div class="text-[11px] text-red-700 font-semibold font-mono text-right">
-            ${T('Shortfall Balance Still Recoverable from Farmer', 'किसान से शेष वसूली योग्य राशि')}: ${formatINR(bill.excessShortfall)}
+            Shortfall Balance Still Recoverable from Farmer: ${formatINR(bill.excessShortfall)}
           </div>
         ` : ''}
         <div class="pt-1.5 border-t border-dashed border-slate-200 flex justify-between text-[11px] text-slate-500 font-mono">
-          <span>${T('Remaining Unpaid Advance Balance', 'बकाया उधारी शेष')}:</span>
+          <span>Remaining Unpaid Advance Balance:</span>
           <span class="font-bold text-slate-700">${formatINR(bill.leftoverAdvancesCarriedForward || 0)}</span>
         </div>
       </div>
 
-      ${bill.notes ? `<div class="text-[11px] text-slate-500 italic mb-4">${T('Note', 'टिप्पणी')}: "${escapeHtml(bill.notes)}"</div>` : ''}
+      ${bill.notes ? `<div class="text-[11px] text-slate-500 italic mb-4">Note: "${escapeHtml(bill.notes)}"</div>` : ''}
 
       <div class="grid grid-cols-2 gap-8 pt-8 mt-4 border-t border-slate-200 text-xs text-center">
         <div>
           <div class="h-10 border-b border-dashed border-slate-400"></div>
-          <div class="mt-1 font-medium text-slate-700">${T('Farmer Signature / Thumb', 'किसान के हस्ताक्षर / अंगूठा')}</div>
+          <div class="mt-1 font-medium text-slate-700">Farmer Signature / Thumb</div>
           <div class="text-[10px] text-slate-400">${escapeHtml(bill.farmerName)}</div>
         </div>
         <div>
           <div class="h-10 border-b border-dashed border-slate-400"></div>
-          <div class="mt-1 font-medium text-slate-700">${T('For Gururaj Trading Co. (GTCO)', 'गुरुराज ट्रेडिंग कंपनी (GTCO)')}</div>
-          <div class="text-[10px] text-slate-400">${T('Authorized Signatory', 'अधिकृत हस्ताक्षर')}</div>
+          <div class="mt-1 font-bold text-slate-800">For M/s. M.C. PATIL TRADERS</div>
+          <div class="text-[10px] text-slate-500">Authorized Signatory</div>
         </div>
       </div>
     </div>
@@ -2989,8 +3031,8 @@ function viewFarmerStatement(farmerId) {
   container.innerHTML = `
     <div class="print-area bg-white p-6 max-w-3xl mx-auto border border-slate-200 rounded-xl shadow-sm text-slate-800">
       <div class="text-center pb-4 border-b-2 border-emerald-800">
-        <h2 class="text-xl font-extrabold text-emerald-900 tracking-wide uppercase">GURURAJ TRADING COMPANY (GTCO)</h2>
-        <div class="text-xs text-slate-600 font-medium">APMC Mandi Yard • Trader Advance, Seeds & Commodity Ledger Statement</div>
+        <h2 class="text-xl font-extrabold text-emerald-900 tracking-wide uppercase">M/S. M.C. PATIL TRADERS</h2>
+        <div class="text-xs text-slate-600 font-medium">General Merchants &amp; Commission Agents • APMC Mandi Yard (GTCO)</div>
         <div class="mt-1 inline-block px-3 py-0.5 bg-emerald-100 text-emerald-900 text-xs font-bold rounded-full">
           FARMER ACCOUNT LEDGER
         </div>
@@ -3121,11 +3163,12 @@ function viewFarmerStatement(farmerId) {
       <div class="grid grid-cols-2 gap-8 pt-8 mt-4 border-t border-slate-200 text-xs text-center">
         <div>
           <div class="h-10 border-b border-dashed border-slate-400"></div>
-          <div class="mt-1 font-medium text-slate-700">Farmer Signature</div>
+          <div class="mt-1 font-medium text-slate-700">Farmer Signature / Thumb</div>
         </div>
         <div>
           <div class="h-10 border-b border-dashed border-slate-400"></div>
-          <div class="mt-1 font-medium text-slate-700">Trader Signature & Seal</div>
+          <div class="mt-1 font-bold text-slate-800">For M/s. M.C. PATIL TRADERS</div>
+          <div class="text-[10px] text-slate-500">Authorized Signatory &amp; Seal</div>
         </div>
       </div>
     </div>
