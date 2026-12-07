@@ -103,6 +103,22 @@ let state = {
 };
 
 let activeBillDeductions = {};
+let pattiSpotDeductions = [];
+let editingBillId = null;
+let activeReceiptBillId = null;
+let pattiReceiptLang = 'bilingual'; // 'bilingual' | 'hi' | 'en'
+let selectedAdvancesForPatti = [];
+let visibleUnpaidAdvanceIdsOnPage = [];
+
+function getBillAdvDeducted(bill) {
+  if (!bill) return 0;
+  return Number(bill.totalAdvancesDeducted ?? bill.deductedAdvancesTotal ?? 0) || 0;
+}
+
+function getBillDeductionsList(bill) {
+  if (!bill) return [];
+  return bill.deductions || bill.deductionsApplied || [];
+}
 
 // ==========================================
 // FORMATTING UTILITIES
@@ -440,14 +456,28 @@ function getGlobalMetrics() {
 
 function getNextBillNumber() {
   const currentYearSuffix = new Date().getFullYear().toString().slice(-2);
-  const count = state.bills.length + 1;
-  return `BILL-${currentYearSuffix}-${String(count).padStart(4, '0')}`;
+  let maxSeq = state.bills.length;
+  state.bills.forEach(b => {
+    const m = String(b.billNumber || '').match(/(\d+)$/);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (!isNaN(n) && n > maxSeq) maxSeq = n;
+    }
+  });
+  return `PATTI-${currentYearSuffix}-${String(maxSeq + 1).padStart(4, '0')}`;
 }
 
 function getNextAdvanceNumber() {
   const currentYearSuffix = new Date().getFullYear().toString().slice(-2);
-  const count = state.advances.length + 1;
-  return `ADV-${currentYearSuffix}-${String(count).padStart(4, '0')}`;
+  let maxSeq = state.advances.length;
+  state.advances.forEach(a => {
+    const m = String(a.advanceNumber || '').match(/(\d+)$/);
+    if (m) {
+      const n = parseInt(m[1], 10);
+      if (!isNaN(n) && n > maxSeq) maxSeq = n;
+    }
+  });
+  return `ADV-${currentYearSuffix}-${String(maxSeq + 1).padStart(4, '0')}`;
 }
 
 function updateAdvanceStatus(advance) {
@@ -650,7 +680,7 @@ function renderDashboard() {
           </div>
           <div class="text-right">
             <div class="font-mono font-bold text-sm text-slate-800">${formatINR(b.grossAmount)}</div>
-            <div class="text-[11px] text-amber-700 font-mono">Deducted: ${formatINR(b.totalAdvancesDeducted)}</div>
+            <div class="text-[11px] text-amber-700 font-mono">Deducted: ${formatINR(getBillAdvDeducted(b))}</div>
           </div>
         </div>
       `).join('');
@@ -759,14 +789,25 @@ function renderAdvancesLedger() {
     paginationContainer.innerHTML = renderPaginationControls(totalItems, state.pagination.advancePage, perPage, 'onAdvancePageChanged');
   }
 
+  visibleUnpaidAdvanceIdsOnPage = paginatedList
+    .filter(a => a.status !== 'PAID' && (Number(a.unpaidBalance) || 0) > 0)
+    .map(a => a.id);
+
+  // Sync select-all checkbox header
+  const selectAllEl = document.getElementById('check-select-all-visible-patti');
+  if (selectAllEl) {
+    selectAllEl.checked = visibleUnpaidAdvanceIdsOnPage.length > 0 && visibleUnpaidAdvanceIdsOnPage.every(id => selectedAdvancesForPatti.includes(id));
+  }
+
   if (paginatedList.length === 0) {
     container.innerHTML = `
       <tr>
-        <td colspan="8" class="py-12 text-center text-slate-400 italic">
+        <td colspan="9" class="py-12 text-center text-slate-400 italic">
           No advances found matching your filter criteria.
         </td>
       </tr>
     `;
+    updateAdvancesPattiTransferBar();
     return;
   }
 
@@ -774,35 +815,70 @@ function renderAdvancesLedger() {
     const farmer = getFarmerById(adv.farmerId);
     const deductions = adv.deductionHistory || [];
     const hasDeductions = deductions.length > 0;
+    const isUnpaidOrPartial = adv.status !== 'PAID' && (Number(adv.unpaidBalance) || 0) > 0;
+    const isPickedForPatti = selectedAdvancesForPatti.includes(adv.id);
 
     const deductionsHtml = hasDeductions ? `
       <div class="mt-2 pt-1.5 border-t border-dashed border-slate-200">
         <div class="text-[11px] font-semibold text-slate-600 flex items-center space-x-1 mb-1">
           <i data-lucide="history" class="w-3.5 h-3.5 text-emerald-600"></i>
-          <span>Deduction History (${deductions.length}):</span>
+          <span>Deduction / Patti Settlement Audit (${deductions.length}):</span>
         </div>
         <div class="space-y-1">
-          ${deductions.map(d => `
-            <div class="flex items-center justify-between text-xs bg-slate-50 px-2 py-0.5 rounded border border-slate-100">
-              <div class="flex items-center space-x-1">
-                <span class="font-mono font-bold text-emerald-700">${d.billNumber || d.billId}</span>
-                <span class="text-slate-600">&bull; ${d.commodity || ''}</span>
+          ${deductions.map(d => {
+            const isLinkedPatti = d.billId && d.billId !== 'MANUAL_SELF';
+            return `
+            <div class="flex items-center justify-between text-xs ${isLinkedPatti ? 'bg-emerald-50/70 border-emerald-200' : 'bg-slate-50 border-slate-100'} px-2 py-0.5 rounded border">
+              <div class="flex items-center space-x-1.5">
+                ${isLinkedPatti
+                  ? `<button type="button" onclick="viewBillReceiptByRef('${escapeHtml(d.billId)}', '${escapeHtml(d.billNumber || '')}')" class="font-mono font-bold text-emerald-800 hover:underline cursor-pointer flex items-center space-x-1" title="Open Linked Patti Receipt">
+                      <span>🧾 ${escapeHtml(d.billNumber || d.billId)}</span>
+                    </button>`
+                  : `<span class="font-mono font-bold text-slate-700">${escapeHtml(d.billNumber || d.billId)}</span>`
+                }
+                <span class="text-slate-600">&bull; ${escapeHtml(d.commodity || '')}</span>
                 <span class="text-slate-400 text-[10px]">(${formatDate(d.deductionDate)})</span>
               </div>
               <span class="font-mono font-semibold text-emerald-800">Deducted: ${formatINR(d.amountDeducted)}</span>
             </div>
-          `).join('')}
+          `;
+          }).join('')}
         </div>
       </div>
     ` : '';
 
-    const purposeIcon = adv.purpose === 'Seeds' ? '\uD83C\uDF31' : (adv.purpose === 'Fertilizer & Pesticide' ? '\uD83E\uDDEA' : (adv.purpose === 'Old Balance / Lekka' ? '\uD83D\uDCDC' : '\uD83C\uDF3E'));
+    const purposeIcon = getPurposeEmoji(adv.purpose);
     const isPaid = adv.status === 'PAID';
     const isPartial = adv.status === 'PARTIALLY PAID';
     const currentDeducted = Number(adv.deductedAmount) || 0;
+    const pattiLinkedDeductions = deductions.filter(d => d.billId && d.billId !== 'MANUAL_SELF');
+    const settledPattiBadge = pattiLinkedDeductions.length > 0 ? `
+      <div class="mt-1">
+        <button type="button" onclick="viewBillReceiptByRef('${escapeHtml(pattiLinkedDeductions[0].billId)}', '${escapeHtml(pattiLinkedDeductions[0].billNumber || '')}')" class="inline-flex items-center space-x-1 text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border border-emerald-300 transition cursor-pointer" title="View Patti Receipt">
+          <span>🧾 Settled in ${escapeHtml(pattiLinkedDeductions[0].billNumber || 'Patti')}</span>
+        </button>
+      </div>
+    ` : '';
 
     return `
-      <tr class="hover:bg-slate-50/80 transition-colors border-b border-slate-100">
+      <tr class="hover:bg-slate-50/80 transition-colors border-b border-slate-100 ${isPickedForPatti ? 'bg-emerald-50/50' : ''}">
+        <td class="py-3 px-3 text-center whitespace-nowrap align-top">
+          ${isUnpaidOrPartial ? `
+            <label class="inline-flex flex-col items-center space-y-1 cursor-pointer" title="Pick this advance to settle in Patti">
+              <input
+                type="checkbox"
+                ${isPickedForPatti ? 'checked' : ''}
+                onchange="toggleAdvanceForPatti('${adv.id}', this.checked)"
+                class="w-4 h-4 text-emerald-700 bg-white border-slate-300 rounded focus:ring-emerald-500 cursor-pointer accent-emerald-700"
+              />
+              <span class="text-[9px] font-bold ${isPickedForPatti ? 'text-emerald-800' : 'text-slate-400'}">${isPickedForPatti ? 'PICKED' : 'Pick'}</span>
+            </label>
+          ` : `
+            <span class="inline-flex items-center justify-center px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200" title="Already settled">
+              ✓ DONE
+            </span>
+          `}
+        </td>
         <td class="py-3 px-4 font-mono font-semibold text-xs text-slate-700 whitespace-nowrap align-top">
           ${adv.advanceNumber}
           <div class="text-[10px] text-slate-400 font-mono">${adv.sourceSheet || 'Ledger'}</div>
@@ -811,14 +887,15 @@ function renderAdvancesLedger() {
           ${formatDate(adv.date)}
         </td>
         <td class="py-3 px-4 align-top">
-          <div class="font-semibold text-sm text-slate-900">${adv.farmerName}</div>
-          <div class="text-xs text-slate-500">${farmer ? farmer.village : 'Neelahalli Mandi'}</div>
+          <div class="font-semibold text-sm text-slate-900">${escapeHtml(adv.farmerName)}</div>
+          <div class="text-xs text-slate-500">${escapeHtml(farmer ? farmer.village : 'Neelahalli Mandi')}</div>
           <div class="mt-1 flex flex-wrap items-center gap-1">
             <span class="inline-flex items-center text-[11px] font-bold border px-2 py-0.5 rounded ${getPurposeBadgeClass(adv.purpose)}">
-              <span class="mr-1">${purposeIcon}</span> ${adv.purpose}
+              <span class="mr-1">${purposeIcon}</span> ${escapeHtml(adv.purpose)}
             </span>
-            ${adv.notes ? `<span class="text-xs text-slate-600 ml-1 italic font-normal">"${adv.notes}"</span>` : ''}
+            ${adv.notes ? `<span class="text-xs text-slate-600 ml-1 italic font-normal">"${escapeHtml(adv.notes)}"</span>` : ''}
           </div>
+          ${settledPattiBadge}
           ${deductionsHtml}
         </td>
         <td class="py-3 px-4 font-mono font-bold text-sm text-slate-800 text-right whitespace-nowrap align-top">
@@ -885,13 +962,18 @@ function renderAdvancesLedger() {
             ${adv.status}
           </span>
           <div class="mt-1.5 flex items-center justify-center space-x-1">
-            <button onclick="viewFarmerStatement('${adv.farmerId}')" class="text-xs text-emerald-700 hover:text-emerald-900 font-semibold p-1" title="View Full Ledger Statement">
-              Statement
+            ${isUnpaidOrPartial ? `
+              <button type="button" onclick="sendSingleAdvanceToPatti('${adv.id}')" class="text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300 transition cursor-pointer" title="Pick & Transfer this advance to a Patti">
+                🧾 Patti
+              </button>
+            ` : ''}
+            <button onclick="viewFarmerStatement('${adv.farmerId}')" class="text-xs text-emerald-700 hover:text-emerald-900 font-semibold p-1 cursor-pointer" title="View Full Ledger Statement">
+              Stmt
             </button>
-            <button onclick="openEditAdvanceModal('${adv.id}')" class="text-slate-400 hover:text-blue-600 p-1 rounded transition" title="Edit Advance Details">
+            <button onclick="openEditAdvanceModal('${adv.id}')" class="text-slate-400 hover:text-blue-600 p-1 rounded transition cursor-pointer" title="Edit Advance Details">
               <i data-lucide="edit-2" class="w-3.5 h-3.5"></i>
             </button>
-            <button onclick="deleteAdvance('${adv.id}')" class="text-slate-400 hover:text-red-600 p-1 rounded transition" title="Delete Advance">
+            <button onclick="deleteAdvance('${adv.id}')" class="text-slate-400 hover:text-red-600 p-1 rounded transition cursor-pointer" title="Delete Advance">
               <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
             </button>
           </div>
@@ -899,6 +981,8 @@ function renderAdvancesLedger() {
       </tr>
     `;
   }).join('');
+
+  updateAdvancesPattiTransferBar();
 }
 
 // ==========================================
@@ -956,8 +1040,8 @@ function renderBillsLedger() {
   if (paginatedList.length === 0) {
     container.innerHTML = `
       <tr>
-        <td colspan="7" class="py-12 text-center text-slate-400 italic">
-          No bills found matching your filter criteria.
+        <td colspan="8" class="py-12 text-center text-slate-400 italic">
+          No Pattis / bills found matching your filter criteria.
         </td>
       </tr>
     `;
@@ -965,60 +1049,91 @@ function renderBillsLedger() {
   }
 
   container.innerHTML = paginatedList.map(bill => {
-    const deductions = bill.deductions || [];
-    const commObj = getAllCommodities().find(c => c.name.toLowerCase() === bill.commodity.toLowerCase()) || { badgeClass: 'commodity-custom' };
+    const deductions = getBillDeductionsList(bill);
+    const spotList = bill.spotDeductions || [];
+    const totalAdvDed = getBillAdvDeducted(bill);
+    const adathAmt = Number(bill.adathAmount) || 0;
+    const hamaliAmt = Number(bill.hamaliAmount) || 0;
+    const totalMandiCharges = adathAmt + hamaliAmt;
+    const commObj = getAllCommodities().find(c => c.name.toLowerCase() === (bill.commodity || '').toLowerCase()) || { badgeClass: 'commodity-custom' };
 
-    const deductionsSummary = deductions.length > 0 ? `
-      <div class="mt-1.5 pt-1.5 border-t border-dashed border-slate-200">
-        <div class="text-[11px] font-semibold text-slate-600 mb-1">
-          Settled Advances (${deductions.length}):
-        </div>
-        <div class="flex flex-wrap gap-1">
-          ${deductions.map(d => `
-            <span class="inline-flex items-center text-[10px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-200 font-mono">
-              <span class="font-bold text-slate-900 mr-1">${d.advanceNumber}</span>
-              <span class="text-emerald-700">(${formatINR(d.amountDeducted)})</span>
-            </span>
-          `).join('')}
-        </div>
+    const deductionsSummary = (deductions.length > 0 || spotList.length > 0) ? `
+      <div class="mt-1.5 pt-1.5 border-t border-dashed border-slate-200 space-y-1">
+        ${deductions.length > 0 ? `
+          <div class="text-[11px] font-semibold text-slate-600">
+            Settled Ledger Advances (${deductions.length}):
+          </div>
+          <div class="flex flex-wrap gap-1">
+            ${deductions.map(d => `
+              <span class="inline-flex items-center text-[10px] bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-200 font-mono">
+                <span class="font-bold text-slate-900 mr-1">${escapeHtml(d.advanceNumber)}</span>
+                <span class="text-emerald-700">(${formatINR(d.amountDeducted)})</span>
+              </span>
+            `).join('')}
+          </div>
+        ` : ''}
+        ${spotList.length > 0 ? `
+          <div class="text-[11px] font-semibold text-amber-800">
+            Spot / Extra Items (${spotList.length}):
+          </div>
+          <div class="flex flex-wrap gap-1">
+            ${spotList.map(s => `
+              <span class="inline-flex items-center text-[10px] bg-amber-50 text-amber-900 px-1.5 py-0.5 rounded border border-amber-200 font-mono">
+                <span class="font-semibold mr-1">${escapeHtml(s.description || s.category)}</span>
+                <span class="font-bold">(${formatINR(s.amount)})</span>
+              </span>
+            `).join('')}
+          </div>
+        ` : ''}
       </div>
     ` : '';
 
     return `
       <tr class="hover:bg-slate-50/80 transition-colors border-b border-slate-100">
         <td class="py-3 px-4 font-mono font-bold text-xs text-emerald-800 whitespace-nowrap align-top">
-          ${bill.billNumber}
-          <div class="text-[10px] text-slate-400 font-mono">${bill.sourceSheet || 'Ledger'}</div>
+          ${escapeHtml(bill.billNumber)}
+          <div class="text-[10px] text-slate-400 font-mono">${escapeHtml(bill.sourceSheet || 'Ledger')}</div>
         </td>
         <td class="py-3 px-4 text-xs text-slate-500 whitespace-nowrap align-top">
           ${formatDate(bill.date)}
         </td>
         <td class="py-3 px-4 align-top">
-          <div class="font-semibold text-sm text-slate-900">${bill.farmerName}</div>
-          <div class="text-xs text-slate-500">${bill.farmerVillage || 'Neelahalli Mandi'}</div>
-          <div class="mt-1 flex items-center space-x-1.5">
-            <span class="text-xs font-semibold px-2 py-0.5 rounded-full ${commObj.badgeClass}">${bill.commodity}</span>
-            ${bill.quantity ? `<span class="text-xs text-slate-500 font-mono">${bill.quantity} ${bill.unit || 'Qtl'} @ ${formatINR(bill.rate)}</span>` : ''}
+          <div class="font-semibold text-sm text-slate-900">${escapeHtml(bill.farmerName)}</div>
+          <div class="text-xs text-slate-500">${escapeHtml(bill.farmerVillage || 'Neelahalli Mandi')}</div>
+          <div class="mt-1 flex flex-wrap items-center gap-1.5">
+            <span class="text-xs font-semibold px-2 py-0.5 rounded-full ${commObj.badgeClass}">${escapeHtml(bill.commodity)}</span>
+            ${bill.bags ? `<span class="text-[11px] font-mono bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded border border-slate-200">${bill.bags} Bags</span>` : ''}
+            ${bill.quantity ? `<span class="text-xs text-slate-600 font-mono">${bill.quantity} ${bill.unit || 'Qtl'} @ ${formatINR(bill.rate)}</span>` : ''}
           </div>
-          ${bill.notes ? `<div class="text-xs text-slate-500 italic mt-0.5">${bill.notes}</div>` : ''}
+          ${bill.notes ? `<div class="text-xs text-slate-500 italic mt-0.5">${escapeHtml(bill.notes)}</div>` : ''}
           ${deductionsSummary}
         </td>
         <td class="py-3 px-4 font-mono font-bold text-sm text-slate-800 text-right whitespace-nowrap align-top">
           ${formatINR(bill.grossAmount)}
         </td>
+        <td class="py-3 px-4 font-mono text-right whitespace-nowrap align-top">
+          ${totalMandiCharges > 0 ? `
+            <div class="font-bold text-xs text-amber-800">- ${formatINR(totalMandiCharges)}</div>
+            <div class="text-[10px] text-slate-500">Adath ${bill.adathRate ?? 1}%: ${formatINR(adathAmt)}</div>
+            <div class="text-[10px] text-slate-500">Hamali: ${formatINR(hamaliAmt)}</div>
+          ` : `<span class="text-[11px] text-slate-400 italic">₹0</span>`}
+        </td>
         <td class="py-3 px-4 font-mono font-bold text-sm text-amber-700 text-right whitespace-nowrap align-top">
-          ${formatINR(bill.totalAdvancesDeducted)}
+          ${formatINR(totalAdvDed)}
         </td>
         <td class="py-3 px-4 font-mono font-extrabold text-sm text-emerald-700 text-right whitespace-nowrap align-top">
           ${formatINR(bill.netPayableCash)}
         </td>
         <td class="py-3 px-4 text-center whitespace-nowrap align-top">
-          <div class="flex items-center justify-center space-x-1.5">
-            <button onclick="viewBillReceipt('${bill.id}')" class="inline-flex items-center space-x-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold px-2.5 py-1 rounded transition border border-emerald-200">
+          <div class="flex items-center justify-center space-x-1">
+            <button onclick="viewBillReceipt('${bill.id}')" class="inline-flex items-center space-x-1 bg-emerald-50 hover:bg-emerald-100 text-emerald-800 text-xs font-semibold px-2.5 py-1 rounded transition border border-emerald-200 cursor-pointer" title="View & Print Patti Slip">
               <i data-lucide="receipt" class="w-3.5 h-3.5"></i>
-              <span>Receipt</span>
+              <span>Patti</span>
             </button>
-            <button onclick="deleteBill('${bill.id}')" class="text-slate-400 hover:text-red-600 p-1 rounded transition" title="Delete Bill">
+            <button onclick="openEditBillModal('${bill.id}')" class="text-slate-400 hover:text-blue-600 p-1 rounded transition cursor-pointer" title="Edit Patti / Add Advances">
+              <i data-lucide="edit-2" class="w-3.5 h-3.5"></i>
+            </button>
+            <button onclick="deleteBill('${bill.id}')" class="text-slate-400 hover:text-red-600 p-1 rounded transition cursor-pointer" title="Delete Patti">
               <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
             </button>
           </div>
@@ -1533,32 +1648,443 @@ function setAdvanceFullPaid(advanceId) {
 }
 
 // ==========================================
-// BILL & ADVANCE DEDUCTION ENGINE
+// ADVANCES MULTI-SELECT -> PATTI TRANSFER
 // ==========================================
 
-function openNewBillModal(preselectedFarmerId = '') {
-  populateFarmerDropdown('bill-farmer-select', preselectedFarmerId);
+function toggleAdvanceForPatti(advId, isChecked) {
+  if (isChecked) {
+    if (!selectedAdvancesForPatti.includes(advId)) {
+      selectedAdvancesForPatti.push(advId);
+    }
+  } else {
+    selectedAdvancesForPatti = selectedAdvancesForPatti.filter(id => id !== advId);
+  }
+  renderAdvancesLedger();
+  if (window.lucide) window.lucide.createIcons();
+}
 
-  document.getElementById('bill-number').value = getNextBillNumber();
-  document.getElementById('bill-date').value = new Date().toISOString().split('T')[0];
-  document.getElementById('bill-gross-amount').value = '';
-  document.getElementById('bill-quantity').value = '';
-  document.getElementById('bill-rate').value = '';
-  document.getElementById('bill-notes').value = '';
+function toggleSelectAllVisibleAdvancesForPatti(isChecked) {
+  if (isChecked) {
+    visibleUnpaidAdvanceIdsOnPage.forEach(id => {
+      if (!selectedAdvancesForPatti.includes(id)) {
+        selectedAdvancesForPatti.push(id);
+      }
+    });
+  } else {
+    selectedAdvancesForPatti = selectedAdvancesForPatti.filter(id => !visibleUnpaidAdvanceIdsOnPage.includes(id));
+  }
+  renderAdvancesLedger();
+  if (window.lucide) window.lucide.createIcons();
+}
 
+function clearSelectedAdvancesForPatti() {
+  selectedAdvancesForPatti = [];
+  renderAdvancesLedger();
+  if (window.lucide) window.lucide.createIcons();
+}
+
+function keepOnlyFarmerInPattiSelection(farmerId) {
+  selectedAdvancesForPatti = selectedAdvancesForPatti.filter(id => {
+    const a = state.advances.find(x => x.id === id);
+    return a && a.farmerId === farmerId;
+  });
+  renderAdvancesLedger();
+  if (window.lucide) window.lucide.createIcons();
+}
+
+function getValidPickedAdvancesForPatti() {
+  const valid = [];
+  selectedAdvancesForPatti.forEach(id => {
+    const adv = state.advances.find(a => a.id === id);
+    if (adv && adv.status !== 'PAID' && (Number(adv.unpaidBalance) || 0) > 0) {
+      valid.push(adv);
+    }
+  });
+  selectedAdvancesForPatti = valid.map(a => a.id);
+  return valid;
+}
+
+function updateAdvancesPattiTransferBar() {
+  const bar = document.getElementById('advances-patti-transfer-bar');
+  if (!bar) return;
+
+  const picked = getValidPickedAdvancesForPatti();
+  if (picked.length === 0) {
+    bar.classList.add('hidden');
+    return;
+  }
+
+  bar.classList.remove('hidden');
+  const totalPickedAmt = picked.reduce((sum, a) => sum + (Number(a.unpaidBalance) || 0), 0);
+
+  const farmersMap = {};
+  picked.forEach(a => {
+    farmersMap[a.farmerId] = farmersMap[a.farmerId] || { name: a.farmerName, count: 0, amt: 0 };
+    farmersMap[a.farmerId].count += 1;
+    farmersMap[a.farmerId].amt += (Number(a.unpaidBalance) || 0);
+  });
+  const farmerEntries = Object.entries(farmersMap);
+
+  const titleEl = document.getElementById('patti-bar-summary-title');
+  const pillEl = document.getElementById('patti-bar-farmer-pill');
+  const subEl = document.getElementById('patti-bar-summary-sub');
+
+  if (titleEl) titleEl.innerText = `${picked.length} advance item(s) selected for Patti`;
+  if (farmerEntries.length === 1) {
+    const [, info] = farmerEntries[0];
+    if (pillEl) pillEl.innerText = `Farmer: ${info.name}`;
+    if (subEl) {
+      subEl.innerHTML = `Total Picked Amount: <strong id="patti-bar-total-amount" class="font-mono text-white">${formatINR(totalPickedAmt)}</strong> — Click <em>Create New Patti</em> or <em>Link to Existing Patti</em> to settle and mark PAID automatically.`;
+    }
+  } else {
+    if (pillEl) pillEl.innerText = `${farmerEntries.length} Farmers Mixed`;
+    if (subEl) {
+      const keepButtons = farmerEntries.map(([fid, info]) =>
+        `<button type="button" onclick="keepOnlyFarmerInPattiSelection('${fid}')" class="underline font-bold text-white hover:text-emerald-200 ml-2 cursor-pointer">Keep only ${escapeHtml(info.name)} (${info.count})</button>`
+      ).join('');
+      subEl.innerHTML = `Please select advances for one farmer at a time. Total: <strong id="patti-bar-total-amount" class="font-mono text-white">${formatINR(totalPickedAmt)}</strong> ${keepButtons}`;
+    }
+  }
+}
+
+function sendSingleAdvanceToPatti(advId) {
+  const adv = state.advances.find(a => a.id === advId);
+  if (!adv || adv.status === 'PAID' || (Number(adv.unpaidBalance) || 0) <= 0) {
+    showToast('This advance is already settled.');
+    return;
+  }
+  selectedAdvancesForPatti = [adv.id];
+  renderAdvancesLedger();
+  openNewBillFromSelectedAdvances();
+}
+
+function openNewBillFromSelectedAdvances() {
+  const picked = getValidPickedAdvancesForPatti();
+  if (picked.length === 0) {
+    alert('Please select at least one unpaid advance first.');
+    return;
+  }
+  const farmerIds = [...new Set(picked.map(a => a.farmerId))];
+  if (farmerIds.length > 1) {
+    alert('Selected advances belong to multiple farmers. Please filter or keep advances for a single farmer to create their Patti.');
+    return;
+  }
+  openNewBillModal(farmerIds[0], picked.map(a => a.id));
+}
+
+function openLinkToExistingPattiModal() {
+  const picked = getValidPickedAdvancesForPatti();
+  if (picked.length === 0) {
+    alert('Please select at least one unpaid advance first.');
+    return;
+  }
+  const farmerIds = [...new Set(picked.map(a => a.farmerId))];
+  if (farmerIds.length > 1) {
+    alert('Selected advances belong to multiple farmers. Please filter or keep advances for a single farmer to link to a Patti.');
+    return;
+  }
+
+  const farmerId = farmerIds[0];
+  const farmer = getFarmerById(farmerId);
+  const farmerPattis = state.bills
+    .filter(b => b.farmerId === farmerId)
+    .sort((a, b) => new Date(b.date) - new Date(a.date));
+
+  const totalPicked = picked.reduce((sum, a) => sum + (Number(a.unpaidBalance) || 0), 0);
+  const subEl = document.getElementById('link-patti-subtitle');
+  if (subEl) {
+    subEl.innerText = `Farmer: ${farmer ? farmer.name : picked[0].farmerName} • ${picked.length} advance(s) = ${formatINR(totalPicked)}`;
+  }
+
+  const body = document.getElementById('link-patti-body');
+  if (!body) return;
+
+  const pickedSummaryHtml = `
+    <div class="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-1.5">
+      <div class="font-bold text-amber-950 flex items-center justify-between">
+        <span>Picked Advances to Transfer (${picked.length})</span>
+        <span class="font-mono text-sm">${formatINR(totalPicked)}</span>
+      </div>
+      <div class="flex flex-wrap gap-1">
+        ${picked.map(a => `
+          <span class="inline-flex items-center text-[11px] bg-white px-2 py-0.5 rounded border border-amber-300 font-mono">
+            <strong>${escapeHtml(a.advanceNumber)}</strong> (${escapeHtml(a.purpose)}): <strong class="ml-1 text-emerald-800">${formatINR(a.unpaidBalance)}</strong>
+          </span>
+        `).join('')}
+      </div>
+    </div>
+  `;
+
+  if (farmerPattis.length === 0) {
+    body.innerHTML = `
+      ${pickedSummaryHtml}
+      <div class="p-6 text-center bg-slate-50 rounded-xl border border-slate-200 space-y-3">
+        <div class="text-slate-600 font-medium">No existing Pattis found for ${escapeHtml(farmer ? farmer.name : picked[0].farmerName)} yet.</div>
+        <button type="button" onclick="closeModal('modal-link-patti'); openNewBillFromSelectedAdvances();" class="px-4 py-2 text-xs font-bold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white cursor-pointer">
+          + Create New Patti With These Advances
+        </button>
+      </div>
+    `;
+  } else {
+    body.innerHTML = `
+      ${pickedSummaryHtml}
+      <div class="text-[11px] font-bold text-slate-600 uppercase tracking-wider pt-1">Select a Patti to Deduct &amp; Settle These Advances:</div>
+      <div class="space-y-2 max-h-72 overflow-y-auto">
+        ${farmerPattis.map(b => {
+          const curDed = getBillAdvDeducted(b);
+          const mandiCharges = (Number(b.adathAmount) || 0) + (Number(b.hamaliAmount) || 0);
+          const netAfterMandi = b.netAfterMandiCharges !== undefined ? Number(b.netAfterMandiCharges) : Math.max(0, (Number(b.grossAmount) || 0) - mandiCharges);
+          const newNetCash = Math.max(0, netAfterMandi - (curDed + totalPicked));
+          return `
+            <div class="p-3 rounded-xl border border-slate-200 hover:border-emerald-400 bg-white flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition">
+              <div>
+                <div class="flex items-center space-x-2">
+                  <span class="font-mono font-bold text-emerald-800">${escapeHtml(b.billNumber)}</span>
+                  <span class="text-slate-500">${formatDate(b.date)}</span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700">${escapeHtml(b.commodity)}</span>
+                </div>
+                <div class="text-[11px] text-slate-600 mt-1 font-mono">
+                  Net After Mandi: <strong>${formatINR(netAfterMandi)}</strong> •
+                  Current Net Cash: <strong class="text-slate-800">${formatINR(b.netPayableCash)}</strong> →
+                  After Link: <strong class="text-emerald-700">${formatINR(newNetCash)}</strong>
+                </div>
+              </div>
+              <button type="button" onclick="confirmLinkAdvancesToPatti('${b.id}')" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white shrink-0 cursor-pointer">
+                Settle Here →
+              </button>
+            </div>
+          `;
+        }).join('')}
+      </div>
+    `;
+  }
+
+  openModal('modal-link-patti');
+}
+
+function confirmLinkAdvancesToPatti(billId) {
+  const bill = state.bills.find(b => b.id === billId);
+  if (!bill) return;
+
+  const picked = getValidPickedAdvancesForPatti();
+  if (picked.length === 0) return;
+
+  if (!bill.deductions && Array.isArray(bill.deductionsApplied)) {
+    bill.deductions = bill.deductionsApplied;
+  }
+  if (!bill.deductions) bill.deductions = [];
+
+  let addedDeduction = 0;
+  picked.forEach(adv => {
+    const deductAmt = Number(adv.unpaidBalance) || 0;
+    if (deductAmt <= 0) return;
+
+    const remBefore = deductAmt;
+    const remAfter = 0;
+
+    // Check if this advance already has an entry on this bill
+    const existingDed = bill.deductions.find(d => d.advanceId === adv.id);
+    if (existingDed) {
+      existingDed.amountDeducted = (Number(existingDed.amountDeducted) || 0) + deductAmt;
+      existingDed.advanceRemainingBalanceAfter = 0;
+    } else {
+      bill.deductions.push({
+        advanceId: adv.id,
+        advanceNumber: adv.advanceNumber,
+        advancePurpose: adv.purpose,
+        advanceOriginalAmount: adv.originalAmount,
+        amountDeducted: deductAmt,
+        advanceRemainingBalanceBefore: remBefore,
+        advanceRemainingBalanceAfter: remAfter
+      });
+    }
+
+    adv.deductedAmount = (Number(adv.deductedAmount) || 0) + deductAmt;
+    updateAdvanceStatus(adv);
+
+    if (!adv.deductionHistory) adv.deductionHistory = [];
+    adv.deductionHistory.push({
+      billId: bill.id,
+      billNumber: bill.billNumber,
+      pattiNumber: bill.billNumber,
+      commodity: bill.commodity,
+      amountDeducted: deductAmt,
+      deductionDate: bill.date || new Date().toISOString().split('T')[0],
+      notes: `Linked & Settled in Patti ${bill.billNumber}`
+    });
+
+    addedDeduction += deductAmt;
+  });
+
+  const prevTotal = getBillAdvDeducted(bill);
+  const newTotalDeducted = Math.round((prevTotal + addedDeduction) * 100) / 100;
+  const mandiCharges = (Number(bill.adathAmount) || 0) + (Number(bill.hamaliAmount) || 0);
+  const netAfterMandi = bill.netAfterMandiCharges !== undefined
+    ? Number(bill.netAfterMandiCharges)
+    : Math.max(0, (Number(bill.grossAmount) || 0) - mandiCharges);
+
+  bill.ledgerAdvancesDeducted = (Number(bill.ledgerAdvancesDeducted) || prevTotal) + addedDeduction;
+  bill.totalAdvancesDeducted = newTotalDeducted;
+  bill.deductedAdvancesTotal = newTotalDeducted;
+  bill.netAfterMandiCharges = netAfterMandi;
+  bill.netPayableCash = Math.max(0, Math.round((netAfterMandi - newTotalDeducted) * 100) / 100);
+  bill.excessShortfall = Math.max(0, Math.round((newTotalDeducted - netAfterMandi) * 100) / 100);
+  bill.leftoverAdvancesCarriedForward = state.advances
+    .filter(a => a.farmerId === bill.farmerId)
+    .reduce((sum, a) => sum + (Number(a.unpaidBalance) || 0), 0);
+
+  selectedAdvancesForPatti = [];
+  saveState();
+  closeModal('modal-link-patti');
+  renderActiveView();
+  showToast(`${picked.length} advance(s) (${formatINR(addedDeduction)}) settled in ${bill.billNumber}!`);
+  viewBillReceipt(bill.id);
+}
+
+// ==========================================
+// PATTI (PRODUCE BILL) & ADVANCE DEDUCTION ENGINE
+// ==========================================
+
+function openNewBillModal(preselectedFarmerId = '', preselectedAdvanceIds = []) {
+  editingBillId = null;
+  pattiSpotDeductions = [];
   activeBillDeductions = {};
 
+  populateFarmerDropdown('bill-farmer-select', preselectedFarmerId);
+
+  const titleEl = document.getElementById('modal-patti-title');
+  if (titleEl) titleEl.innerText = 'Farmer Produce Patti (पट्टी) & Settlement Calculator';
+  const btnSubmit = document.getElementById('btn-submit-patti');
+  if (btnSubmit) btnSubmit.innerText = 'Generate Patti & Settle Advances';
+
+  document.getElementById('bill-edit-id').value = '';
+  document.getElementById('bill-number').value = getNextBillNumber();
+  document.getElementById('bill-date').value = new Date().toISOString().split('T')[0];
+  document.getElementById('bill-bags').value = '';
+  document.getElementById('bill-quantity').value = '';
+  document.getElementById('bill-unit').value = 'Quintals';
+  document.getElementById('bill-rate').value = '';
+  document.getElementById('bill-gross-amount').value = '';
+  document.getElementById('bill-adath-rate').value = '1';
+  document.getElementById('bill-hamali-rate').value = '10';
+  document.getElementById('bill-notes').value = '';
+  const syncSpotChk = document.getElementById('patti-sync-spot-to-advances');
+  if (syncSpotChk) syncSpotChk.checked = true;
+
+  const hintEl = document.getElementById('bill-gross-formula-hint');
+  if (hintEl) hintEl.innerText = 'Net Qty × Rate';
+
+  if (Array.isArray(preselectedAdvanceIds) && preselectedAdvanceIds.length > 0) {
+    preselectedAdvanceIds.forEach(advId => {
+      const adv = state.advances.find(a => a.id === advId);
+      if (adv && (Number(adv.unpaidBalance) || 0) > 0) {
+        activeBillDeductions[adv.id] = Number(adv.unpaidBalance);
+      }
+    });
+  }
+
+  renderPattiSpotRows();
+
   if (preselectedFarmerId) {
-    onBillFarmerSelected(preselectedFarmerId);
+    onBillFarmerSelected(preselectedFarmerId, true);
   } else {
     document.getElementById('bill-farmer-outstanding-section').classList.add('hidden');
   }
 
-  updateBillSettlementCalculations();
+  onPattiBagsOrChargesChanged();
   openModal('modal-new-bill');
 }
 
-function onBillFarmerSelected(farmerId) {
+function openEditBillModal(billId) {
+  const bill = state.bills.find(b => b.id === billId);
+  if (!bill) return;
+
+  editingBillId = bill.id;
+  populateFarmerDropdown('bill-farmer-select', bill.farmerId);
+
+  const titleEl = document.getElementById('modal-patti-title');
+  if (titleEl) titleEl.innerText = `Edit Patti (${bill.billNumber})`;
+  const btnSubmit = document.getElementById('btn-submit-patti');
+  if (btnSubmit) btnSubmit.innerText = 'Save Patti Changes & Update Advances';
+
+  document.getElementById('bill-edit-id').value = bill.id;
+  document.getElementById('bill-number').value = bill.billNumber || '';
+  document.getElementById('bill-date').value = bill.date || new Date().toISOString().split('T')[0];
+
+  const commEl = document.getElementById('bill-commodity');
+  if (commEl && bill.commodity) {
+    const exists = [...commEl.options].some(o => o.value === bill.commodity);
+    if (!exists) {
+      const opt = document.createElement('option');
+      opt.value = bill.commodity;
+      opt.textContent = bill.commodity;
+      commEl.appendChild(opt);
+    }
+    commEl.value = bill.commodity;
+  }
+
+  document.getElementById('bill-bags').value = bill.bags != null ? bill.bags : '';
+  document.getElementById('bill-quantity').value = bill.quantity != null && bill.quantity > 0 ? bill.quantity : '';
+  document.getElementById('bill-unit').value = bill.unit || 'Quintals';
+  document.getElementById('bill-rate').value = bill.rate != null && bill.rate > 0 ? bill.rate : '';
+  document.getElementById('bill-gross-amount').value = bill.grossAmount != null ? bill.grossAmount : '';
+  document.getElementById('bill-adath-rate').value = bill.adathRate !== undefined ? bill.adathRate : (bill.sourceSheet === '2026 Ledger' ? '0' : '1');
+  document.getElementById('bill-hamali-rate').value = bill.hamaliRate !== undefined ? bill.hamaliRate : '10';
+  document.getElementById('bill-notes').value = bill.notes || '';
+
+  activeBillDeductions = {};
+  getBillDeductionsList(bill).forEach(d => {
+    if (d.advanceId && Number(d.amountDeducted) > 0) {
+      activeBillDeductions[d.advanceId] = Number(d.amountDeducted);
+    }
+  });
+
+  pattiSpotDeductions = (bill.spotDeductions || []).map((s, idx) => ({
+    id: 'spot-edit-' + idx + '-' + Date.now(),
+    category: s.category || 'Cash / Money',
+    description: s.description || '',
+    amount: Number(s.amount) || 0,
+    linkedAdvanceId: s.linkedAdvanceId || null
+  }));
+
+  renderPattiSpotRows();
+  onBillFarmerSelected(bill.farmerId, true);
+  onPattiBagsOrChargesChanged();
+  openModal('modal-new-bill');
+}
+
+function getFarmerAdvancesForPattiModal(farmerId) {
+  const editBill = editingBillId ? state.bills.find(b => b.id === editingBillId) : null;
+  const oldDedMap = {};
+  if (editBill) {
+    getBillDeductionsList(editBill).forEach(d => {
+      oldDedMap[d.advanceId] = (oldDedMap[d.advanceId] || 0) + (Number(d.amountDeducted) || 0);
+    });
+  }
+
+  return state.advances
+    .filter(a => {
+      if (a.farmerId !== farmerId) return false;
+      // Hide spot entries that belong directly to THIS edited patti so they stay in Spot section rather than duplicating
+      if (editBill && a.sourceSheet === 'Patti Spot Entry' && (a.linkedPattiId === editBill.id || a.linkedPattiNumber === editBill.billNumber)) {
+        return false;
+      }
+      const prevInThisBill = oldDedMap[a.id] || 0;
+      const effectiveAvail = (Number(a.unpaidBalance) || 0) + prevInThisBill;
+      return effectiveAvail > 0;
+    })
+    .map(a => {
+      const prevInThisBill = oldDedMap[a.id] || 0;
+      return {
+        ...a,
+        effectiveMaxDeduction: Math.round(((Number(a.unpaidBalance) || 0) + prevInThisBill) * 100) / 100,
+        prevInThisBill
+      };
+    })
+    .sort((a, b) => new Date(a.date) - new Date(b.date));
+}
+
+function onBillFarmerSelected(farmerId, preserveDeductions = false) {
   if (!farmerId) {
     document.getElementById('bill-farmer-outstanding-section').classList.add('hidden');
     activeBillDeductions = {};
@@ -1566,19 +2092,19 @@ function onBillFarmerSelected(farmerId) {
     return;
   }
 
-  const farmer = getFarmerById(farmerId);
-  const metrics = getFarmerMetrics(farmerId);
+  if (!preserveDeductions) {
+    activeBillDeductions = {};
+  }
+
+  const advancesForPatti = getFarmerAdvancesForPattiModal(farmerId);
+  const effectiveTotalOutstanding = advancesForPatti.reduce((s, a) => s + a.effectiveMaxDeduction, 0);
 
   const section = document.getElementById('bill-farmer-outstanding-section');
   section.classList.remove('hidden');
 
-  document.getElementById('bill-farmer-total-outstanding').innerText = formatINR(metrics.remainingAdvanceBalance);
+  document.getElementById('bill-farmer-total-outstanding').innerText = formatINR(effectiveTotalOutstanding);
 
-  const outstandingAdvances = state.advances
-    .filter(a => a.farmerId === farmerId && a.status !== 'PAID' && a.unpaidBalance > 0)
-    .sort((a, b) => new Date(a.date) - new Date(b.date));
-
-  renderBillOutstandingAdvances(outstandingAdvances);
+  renderBillOutstandingAdvances(advancesForPatti);
   updateBillSettlementCalculations();
 }
 
@@ -1589,39 +2115,42 @@ function renderBillOutstandingAdvances(advances) {
   if (advances.length === 0) {
     container.innerHTML = `
       <div class="py-4 text-center text-xs text-slate-400 italic bg-slate-50 rounded-lg border border-slate-200">
-        No outstanding advances found for this farmer. Bill will be paid 100% in cash.
+        No unpaid ledger advances found for this farmer. You can still enter any unrecorded cash/fertilizer/pesticide items in Step 3 below.
       </div>
     `;
     return;
   }
 
   container.innerHTML = advances.map(adv => {
+    const maxAvail = adv.effectiveMaxDeduction !== undefined ? adv.effectiveMaxDeduction : (Number(adv.unpaidBalance) || 0);
     const isChecked = !!activeBillDeductions[adv.id];
     const deductVal = activeBillDeductions[adv.id] !== undefined ? activeBillDeductions[adv.id] : '';
 
     return `
-      <div class="p-2.5 rounded-lg border border-slate-200 bg-white hover:border-emerald-300 transition flex items-center justify-between text-xs gap-2">
-        <div class="flex items-center space-x-2.5">
-          <input type="checkbox" id="check-${adv.id}" onchange="toggleAdvanceCheckbox('${adv.id}', ${adv.unpaidBalance})" ${isChecked ? 'checked' : ''} class="w-4 h-4 text-emerald-600 rounded focus:ring-emerald-500">
+      <div class="p-2.5 rounded-lg border ${isChecked ? 'border-emerald-400 bg-emerald-50/40' : 'border-slate-200 bg-white'} hover:border-emerald-300 transition flex flex-wrap sm:flex-nowrap items-center justify-between text-xs gap-2">
+        <div class="flex items-start space-x-2.5">
+          <input type="checkbox" id="check-patti-adv-${adv.id}" onchange="toggleAdvanceCheckbox('${adv.id}', ${maxAvail})" ${isChecked ? 'checked' : ''} class="mt-0.5 w-4 h-4 text-emerald-600 rounded focus:ring-emerald-500 cursor-pointer accent-emerald-700">
           <div>
-            <div class="flex items-center space-x-1.5">
-              <span class="font-mono font-bold text-slate-800">${adv.advanceNumber}</span>
-              <span class="text-[11px] font-semibold px-1.5 py-0.2 rounded ${getPurposeBadgeClass(adv.purpose)}">${adv.purpose}</span>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="font-mono font-bold text-slate-800">${escapeHtml(adv.advanceNumber)}</span>
+              <span class="text-[11px] font-semibold px-1.5 py-0.2 rounded ${getPurposeBadgeClass(adv.purpose)}">${getPurposeEmoji(adv.purpose)} ${escapeHtml(adv.purpose)}</span>
               <span class="text-slate-400 text-[10px]">(${formatDate(adv.date)})</span>
+              ${adv.prevInThisBill > 0 ? `<span class="text-[10px] font-bold px-1.5 rounded bg-blue-50 text-blue-700 border border-blue-200">Linked: ${formatINR(adv.prevInThisBill)}</span>` : ''}
             </div>
+            ${adv.notes ? `<div class="text-[11px] text-slate-600 italic mt-0.5">"${escapeHtml(adv.notes)}"</div>` : ''}
             <div class="text-[11px] text-slate-500 mt-0.5">
               Original: <span class="font-mono">${formatINR(adv.originalAmount)}</span> •
-              Unpaid Bal: <strong class="font-mono text-amber-800">${formatINR(adv.unpaidBalance)}</strong>
+              Available to Settle: <strong class="font-mono text-amber-800">${formatINR(maxAvail)}</strong>
             </div>
           </div>
         </div>
 
-        <div class="flex items-center space-x-1.5">
+        <div class="flex items-center space-x-1.5 shrink-0">
           <div class="relative">
             <span class="absolute left-2 top-1 text-slate-400 text-xs">₹</span>
-            <input type="number" id="input-deduct-${adv.id}" min="0" max="${adv.unpaidBalance}" step="any" value="${deductVal}" oninput="onAdvanceDeductInput('${adv.id}', ${adv.unpaidBalance})" placeholder="0" class="w-24 pl-5 pr-1 py-1 text-xs font-mono font-bold border border-slate-300 rounded text-right focus:ring-1 focus:ring-emerald-500">
+            <input type="number" id="input-patti-deduct-${adv.id}" min="0" max="${maxAvail}" step="any" value="${deductVal}" oninput="onAdvanceDeductInput('${adv.id}', ${maxAvail})" placeholder="0" class="w-24 pl-5 pr-1 py-1 text-xs font-mono font-bold border border-slate-300 rounded text-right bg-white focus:ring-1 focus:ring-emerald-500">
           </div>
-          <button type="button" onclick="setFullAdvanceDeduction('${adv.id}', ${adv.unpaidBalance})" class="px-2 py-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded border border-emerald-200" title="Deduct entire balance">
+          <button type="button" onclick="setFullAdvanceDeduction('${adv.id}', ${maxAvail})" class="px-2 py-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 rounded border border-emerald-200 cursor-pointer" title="Deduct full available balance">
             Full
           </button>
         </div>
@@ -1630,9 +2159,136 @@ function renderBillOutstandingAdvances(advances) {
   }).join('');
 }
 
+function calculateBillGross() {
+  const qty = parseFloat(document.getElementById('bill-quantity')?.value);
+  const rate = parseFloat(document.getElementById('bill-rate')?.value);
+  const hintEl = document.getElementById('bill-gross-formula-hint');
+
+  if (!isNaN(qty) && qty > 0 && !isNaN(rate) && rate > 0) {
+    const gross = Math.round((qty * rate) * 100) / 100;
+    const grossEl = document.getElementById('bill-gross-amount');
+    if (grossEl) grossEl.value = gross;
+    if (hintEl) hintEl.innerText = `${qty} ${document.getElementById('bill-unit')?.value || 'Qtl'} × ${formatINR(rate)} = ${formatINR(gross)}`;
+  } else if (hintEl) {
+    hintEl.innerText = 'Net Qty × Rate';
+  }
+
+  onPattiBagsOrChargesChanged();
+}
+
+function onManualGrossChanged() {
+  const hintEl = document.getElementById('bill-gross-formula-hint');
+  if (hintEl) {
+    const qty = parseFloat(document.getElementById('bill-quantity')?.value);
+    const rate = parseFloat(document.getElementById('bill-rate')?.value);
+    if (!isNaN(qty) && qty > 0 && !isNaN(rate) && rate > 0) {
+      hintEl.innerText = `${qty} × ${formatINR(rate)} (or Custom Total)`;
+    } else {
+      hintEl.innerText = 'Manual Total Patti Value';
+    }
+  }
+  onPattiBagsOrChargesChanged();
+}
+
+function onPattiBagsOrChargesChanged() {
+  const gross = parseFloat(document.getElementById('bill-gross-amount')?.value) || 0;
+  const adathRate = parseFloat(document.getElementById('bill-adath-rate')?.value);
+  const adathPct = isNaN(adathRate) ? 1 : Math.max(0, adathRate);
+  const bags = parseFloat(document.getElementById('bill-bags')?.value) || 0;
+  const hamaliRateInput = parseFloat(document.getElementById('bill-hamali-rate')?.value);
+  const hamaliPerBag = isNaN(hamaliRateInput) ? 10 : Math.max(0, hamaliRateInput);
+
+  const adathAmount = Math.round((gross * (adathPct / 100)) * 100) / 100;
+  const hamaliAmount = Math.round((bags * hamaliPerBag) * 100) / 100;
+  const netAfterMandi = Math.max(0, Math.round((gross - adathAmount - hamaliAmount) * 100) / 100);
+
+  const elAdathPrev = document.getElementById('patti-adath-preview');
+  const elHamaliPrev = document.getElementById('patti-hamali-preview');
+  const elBagsEcho = document.getElementById('patti-bags-echo');
+  const elAfterMandi = document.getElementById('patti-after-mandi-preview');
+
+  if (elAdathPrev) elAdathPrev.innerText = '- ' + formatINR(adathAmount);
+  if (elHamaliPrev) elHamaliPrev.innerText = '- ' + formatINR(hamaliAmount);
+  if (elBagsEcho) elBagsEcho.innerText = bags;
+  if (elAfterMandi) elAfterMandi.innerText = formatINR(netAfterMandi);
+
+  updateBillSettlementCalculations();
+}
+
+function addPattiSpotDeductionRow(defaultCategory = 'Cash / Money') {
+  pattiSpotDeductions.push({
+    id: 'spot-' + Date.now() + '-' + Math.floor(Math.random() * 1000),
+    category: defaultCategory,
+    description: '',
+    amount: ''
+  });
+  renderPattiSpotRows();
+  updateBillSettlementCalculations();
+}
+
+function updatePattiSpotField(rowId, field, value) {
+  const row = pattiSpotDeductions.find(r => r.id === rowId);
+  if (!row) return;
+  row[field] = field === 'amount' ? value : value;
+  updateBillSettlementCalculations();
+}
+
+function removePattiSpotRow(rowId) {
+  pattiSpotDeductions = pattiSpotDeductions.filter(r => r.id !== rowId);
+  renderPattiSpotRows();
+  updateBillSettlementCalculations();
+}
+
+function renderPattiSpotRows() {
+  const container = document.getElementById('patti-spot-rows-container');
+  if (!container) return;
+
+  if (pattiSpotDeductions.length === 0) {
+    container.innerHTML = `
+      <div class="text-[11px] text-amber-800/80 italic py-2 px-3 bg-white/70 rounded-lg border border-dashed border-amber-300 text-center">
+        No extra unrecorded items added yet. Use the "+ Cash", "+ Fertilizer", "+ Pesticide", or "+ Machine/Labor" buttons above to add forgotten advances directly to this Patti.
+      </div>
+    `;
+    return;
+  }
+
+  const categories = [
+    'Cash / Money',
+    'Fertilizer',
+    'Pesticide',
+    'Seeds',
+    'Cutting Machine / Labor',
+    'Other'
+  ];
+
+  container.innerHTML = pattiSpotDeductions.map((row, idx) => `
+    <div class="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white p-2 rounded-lg border border-amber-200 shadow-2xs">
+      <div class="sm:col-span-3">
+        <select onchange="updatePattiSpotField('${row.id}', 'category', this.value)" class="w-full text-xs border border-slate-300 rounded-md p-1.5 bg-white font-semibold text-slate-700">
+          ${categories.map(c => `<option value="${escapeHtml(c)}" ${row.category === c ? 'selected' : ''}>${escapeHtml(c)}</option>`).join('')}
+        </select>
+      </div>
+      <div class="sm:col-span-5">
+        <input type="text" value="${escapeHtml(row.description || '')}" oninput="updatePattiSpotField('${row.id}', 'description', this.value)" placeholder="Item / note (e.g. 2 DAP bags, pesticide bottle, cash)" class="w-full text-xs border border-slate-300 rounded-md p-1.5">
+      </div>
+      <div class="sm:col-span-3 relative">
+        <span class="absolute left-2 top-1.5 text-slate-400 text-xs font-mono">₹</span>
+        <input type="number" min="0" step="any" value="${row.amount !== '' && row.amount !== null && row.amount !== undefined ? row.amount : ''}" oninput="updatePattiSpotField('${row.id}', 'amount', this.value)" placeholder="Amount ₹" class="w-full pl-5 pr-2 py-1.5 text-xs font-mono font-bold border border-slate-300 rounded-md text-right focus:ring-1 focus:ring-emerald-500">
+      </div>
+      <div class="sm:col-span-1 text-right">
+        <button type="button" onclick="removePattiSpotRow('${row.id}')" class="p-1.5 text-red-500 hover:text-red-700 hover:bg-red-50 rounded cursor-pointer" title="Remove Item">
+          <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+        </button>
+      </div>
+    </div>
+  `).join('');
+
+  if (window.lucide) window.lucide.createIcons();
+}
+
 function onAdvanceDeductInput(advanceId, maxBalance) {
-  const input = document.getElementById(`input-deduct-${advanceId}`);
-  const checkbox = document.getElementById(`check-${advanceId}`);
+  const input = document.getElementById(`input-patti-deduct-${advanceId}`);
+  const checkbox = document.getElementById(`check-patti-adv-${advanceId}`);
   let val = parseFloat(input.value);
 
   if (isNaN(val) || val < 0) val = 0;
@@ -1653,36 +2309,46 @@ function onAdvanceDeductInput(advanceId, maxBalance) {
 }
 
 function toggleAdvanceCheckbox(advanceId, maxBalance) {
-  const checkbox = document.getElementById(`check-${advanceId}`);
-  const input = document.getElementById(`input-deduct-${advanceId}`);
+  const checkbox = document.getElementById(`check-patti-adv-${advanceId}`);
+  const input = document.getElementById(`input-patti-deduct-${advanceId}`);
 
-  if (checkbox.checked) {
-    const gross = parseFloat(document.getElementById('bill-gross-amount').value) || 0;
-    const currentTotalDeducted = Object.entries(activeBillDeductions)
-      .filter(([id]) => id !== advanceId)
-      .reduce((sum, [, amt]) => sum + amt, 0);
-
-    const availableBillCapacity = Math.max(0, gross - currentTotalDeducted);
-    const amountToDeduct = Math.min(maxBalance, availableBillCapacity > 0 ? availableBillCapacity : maxBalance);
-
-    activeBillDeductions[advanceId] = amountToDeduct;
-    input.value = amountToDeduct;
+  if (checkbox && checkbox.checked) {
+    activeBillDeductions[advanceId] = maxBalance;
+    if (input) input.value = maxBalance;
   } else {
     delete activeBillDeductions[advanceId];
-    input.value = '';
+    if (input) input.value = '';
   }
 
+  const farmerId = document.getElementById('bill-farmer-select').value;
+  if (farmerId) {
+    renderBillOutstandingAdvances(getFarmerAdvancesForPattiModal(farmerId));
+  }
   updateBillSettlementCalculations();
 }
 
 function setFullAdvanceDeduction(advanceId, maxBalance) {
-  const input = document.getElementById(`input-deduct-${advanceId}`);
-  const checkbox = document.getElementById(`check-${advanceId}`);
+  const input = document.getElementById(`input-patti-deduct-${advanceId}`);
+  const checkbox = document.getElementById(`check-patti-adv-${advanceId}`);
 
   activeBillDeductions[advanceId] = maxBalance;
   if (input) input.value = maxBalance;
   if (checkbox) checkbox.checked = true;
 
+  updateBillSettlementCalculations();
+}
+
+function selectAllOutstandingAdvancesInBill() {
+  const farmerId = document.getElementById('bill-farmer-select').value;
+  if (!farmerId) return;
+  const advancesForPatti = getFarmerAdvancesForPattiModal(farmerId);
+  if (advancesForPatti.length === 0) return;
+
+  activeBillDeductions = {};
+  advancesForPatti.forEach(a => {
+    activeBillDeductions[a.id] = a.effectiveMaxDeduction;
+  });
+  renderBillOutstandingAdvances(advancesForPatti);
   updateBillSettlementCalculations();
 }
 
@@ -1693,109 +2359,150 @@ function applyAutoFitFIFODeduction() {
     return;
   }
 
-  const grossBill = parseFloat(document.getElementById('bill-gross-amount').value);
-  if (isNaN(grossBill) || grossBill <= 0) {
-    alert('Please enter a valid Gross Bill Amount (₹) first.');
+  const grossBill = parseFloat(document.getElementById('bill-gross-amount').value) || 0;
+  if (grossBill <= 0) {
+    alert('Please enter produce Net Qty & Rate or Total Patti Amount (₹) first.');
     return;
   }
 
-  let remainingCapacity = grossBill;
-  const outstandingAdvances = state.advances
-    .filter(a => a.farmerId === farmerId && a.status !== 'PAID' && a.unpaidBalance > 0)
-    .sort((a, b) => new Date(a.date) - new Date(b.date));
+  const adathRate = parseFloat(document.getElementById('bill-adath-rate')?.value);
+  const adathPct = isNaN(adathRate) ? 1 : Math.max(0, adathRate);
+  const bags = parseFloat(document.getElementById('bill-bags')?.value) || 0;
+  const hamaliPerBag = parseFloat(document.getElementById('bill-hamali-rate')?.value);
+  const hamaliRate = isNaN(hamaliPerBag) ? 10 : Math.max(0, hamaliPerBag);
 
-  if (outstandingAdvances.length === 0) {
-    alert('No outstanding advances to deduct for this farmer.');
+  const adathAmt = Math.round((grossBill * (adathPct / 100)) * 100) / 100;
+  const hamaliAmt = Math.round((bags * hamaliRate) * 100) / 100;
+  const spotTotal = pattiSpotDeductions.reduce((s, r) => s + (Math.max(0, parseFloat(r.amount) || 0)), 0);
+
+  let remainingCapacity = Math.max(0, Math.round((grossBill - adathAmt - hamaliAmt - spotTotal) * 100) / 100);
+  const advancesForPatti = getFarmerAdvancesForPattiModal(farmerId);
+
+  if (advancesForPatti.length === 0) {
+    alert('No outstanding ledger advances to deduct for this farmer.');
     return;
   }
 
   activeBillDeductions = {};
 
-  for (const adv of outstandingAdvances) {
+  for (const adv of advancesForPatti) {
     if (remainingCapacity <= 0) break;
-    const deduct = Math.min(adv.unpaidBalance, remainingCapacity);
+    const deduct = Math.min(adv.effectiveMaxDeduction, remainingCapacity);
     if (deduct > 0) {
-      activeBillDeductions[adv.id] = deduct;
-      remainingCapacity -= deduct;
+      activeBillDeductions[adv.id] = Math.round(deduct * 100) / 100;
+      remainingCapacity = Math.round((remainingCapacity - deduct) * 100) / 100;
     }
   }
 
-  renderBillOutstandingAdvances(outstandingAdvances);
+  renderBillOutstandingAdvances(advancesForPatti);
   updateBillSettlementCalculations();
 
-  showToast(`Auto-fit FIFO applied: ${formatINR(grossBill - remainingCapacity)} deducted across ${Object.keys(activeBillDeductions).length} advance(s)!`);
+  const appliedAmt = Object.values(activeBillDeductions).reduce((s, v) => s + v, 0);
+  showToast(`Auto-fit FIFO applied: ${formatINR(appliedAmt)} deducted across ${Object.keys(activeBillDeductions).length} advance(s)!`);
 }
 
 function clearAllBillDeductions() {
   activeBillDeductions = {};
   const farmerId = document.getElementById('bill-farmer-select').value;
   if (farmerId) {
-    const outstandingAdvances = state.advances
-      .filter(a => a.farmerId === farmerId && a.status !== 'PAID' && a.unpaidBalance > 0)
-      .sort((a, b) => new Date(a.date) - new Date(b.date));
-    renderBillOutstandingAdvances(outstandingAdvances);
+    renderBillOutstandingAdvances(getFarmerAdvancesForPattiModal(farmerId));
   }
   updateBillSettlementCalculations();
 }
 
 function updateBillSettlementCalculations() {
-  const gross = parseFloat(document.getElementById('bill-gross-amount').value) || 0;
-  const totalDeducted = Object.values(activeBillDeductions).reduce((sum, v) => sum + (Number(v) || 0), 0);
-  const netPayableCash = Math.max(0, gross - totalDeducted);
+  const gross = parseFloat(document.getElementById('bill-gross-amount')?.value) || 0;
+  const adathRateInput = parseFloat(document.getElementById('bill-adath-rate')?.value);
+  const adathPct = isNaN(adathRateInput) ? 1 : Math.max(0, adathRateInput);
+  const bags = parseFloat(document.getElementById('bill-bags')?.value) || 0;
+  const hamaliRateInput = parseFloat(document.getElementById('bill-hamali-rate')?.value);
+  const hamaliPerBag = isNaN(hamaliRateInput) ? 10 : Math.max(0, hamaliRateInput);
 
-  const farmerId = document.getElementById('bill-farmer-select').value;
-  let totalOutstanding = 0;
+  const adathAmount = Math.round((gross * (adathPct / 100)) * 100) / 100;
+  const hamaliAmount = Math.round((bags * hamaliPerBag) * 100) / 100;
+  const netAfterMandi = Math.max(0, Math.round((gross - adathAmount - hamaliAmount) * 100) / 100);
+
+  const ledgerDeducted = Math.round(Object.values(activeBillDeductions).reduce((sum, v) => sum + (Number(v) || 0), 0) * 100) / 100;
+  const spotDeducted = Math.round(pattiSpotDeductions.reduce((sum, r) => sum + (Math.max(0, parseFloat(r.amount) || 0)), 0) * 100) / 100;
+  const totalAdvancesDeducted = Math.round((ledgerDeducted + spotDeducted) * 100) / 100;
+  const netPayableCash = Math.max(0, Math.round((netAfterMandi - totalAdvancesDeducted) * 100) / 100);
+
+  const farmerId = document.getElementById('bill-farmer-select')?.value;
+  let totalEffectiveOutstanding = 0;
   if (farmerId) {
-    const metrics = getFarmerMetrics(farmerId);
-    totalOutstanding = metrics.remainingAdvanceBalance;
+    totalEffectiveOutstanding = getFarmerAdvancesForPattiModal(farmerId).reduce((s, a) => s + a.effectiveMaxDeduction, 0);
   }
-  const leftoverCarriedForward = Math.max(0, totalOutstanding - totalDeducted);
+  const leftoverCarriedForward = Math.max(0, Math.round((totalEffectiveOutstanding - ledgerDeducted) * 100) / 100);
 
   const elGross = document.getElementById('calc-gross-value');
-  const elDeducted = document.getElementById('calc-total-deducted');
-  const elNet = document.getElementById('calc-net-payable');
+  const elAdathPct = document.getElementById('calc-adath-pct-label');
+  const elAdathAmt = document.getElementById('calc-adath-amount');
+  const elHamaliDesc = document.getElementById('calc-hamali-desc-label');
+  const elHamaliAmt = document.getElementById('calc-hamali-amount');
+  const elNetMandi = document.getElementById('calc-net-after-mandi');
+  const elLedgerDed = document.getElementById('calc-ledger-advances-deducted');
+  const elSpotDed = document.getElementById('calc-spot-deducted');
+  const elSpotSubtotal = document.getElementById('patti-spot-subtotal');
+  const elTotalDed = document.getElementById('calc-total-deducted');
+  const elNetPay = document.getElementById('calc-net-payable');
   const elLeftover = document.getElementById('calc-leftover-advance');
   const elWarning = document.getElementById('calc-warning-msg');
 
   if (elGross) elGross.innerText = formatINR(gross);
-  if (elDeducted) elDeducted.innerText = formatINR(totalDeducted);
-  if (elNet) elNet.innerText = formatINR(netPayableCash);
+  if (elAdathPct) elAdathPct.innerText = adathPct;
+  if (elAdathAmt) elAdathAmt.innerText = '- ' + formatINR(adathAmount);
+  if (elHamaliDesc) elHamaliDesc.innerText = `${bags} bags × ₹${hamaliPerBag}`;
+  if (elHamaliAmt) elHamaliAmt.innerText = '- ' + formatINR(hamaliAmount);
+  if (elNetMandi) elNetMandi.innerText = formatINR(netAfterMandi);
+  if (elLedgerDed) elLedgerDed.innerText = '- ' + formatINR(ledgerDeducted);
+  if (elSpotDed) elSpotDed.innerText = '- ' + formatINR(spotDeducted);
+  if (elSpotSubtotal) elSpotSubtotal.innerText = formatINR(spotDeducted);
+  if (elTotalDed) elTotalDed.innerText = '- ' + formatINR(totalAdvancesDeducted);
+  if (elNetPay) elNetPay.innerText = formatINR(netPayableCash);
   if (elLeftover) elLeftover.innerText = formatINR(leftoverCarriedForward);
 
   if (elWarning) {
-    if (totalDeducted > gross && gross > 0) {
+    if (totalAdvancesDeducted > netAfterMandi && netAfterMandi >= 0 && totalAdvancesDeducted > 0) {
+      const shortfall = Math.round((totalAdvancesDeducted - netAfterMandi) * 100) / 100;
       elWarning.classList.remove('hidden');
-      elWarning.innerText = `Warning: Advances deducted (${formatINR(totalDeducted)}) exceed Gross Produce Value (${formatINR(gross)})!`;
+      elWarning.innerText = `Note: Total Advances & Supplies (${formatINR(totalAdvancesDeducted)}) exceed Net Produce Value after Mandi charges (${formatINR(netAfterMandi)}) by ${formatINR(shortfall)}. Net Cash Payable will be ₹0.`;
     } else {
       elWarning.classList.add('hidden');
     }
   }
+}
 
-  const breakdownList = document.getElementById('calc-deductions-breakdown');
-  if (breakdownList) {
-    const entries = Object.entries(activeBillDeductions);
-    if (entries.length === 0) {
-      breakdownList.innerHTML = `<span class="text-xs text-slate-400 italic">No advances selected for deduction</span>`;
-    } else {
-      breakdownList.innerHTML = entries.map(([advId, amt]) => {
-        const adv = state.advances.find(a => a.id === advId);
-        if (!adv) return '';
-        const leftoverThisAdv = Math.max(0, adv.unpaidBalance - amt);
-        return `
-          <div class="flex items-center justify-between text-xs py-1 border-b border-slate-100 last:border-0">
-            <div>
-              <span class="font-mono font-semibold text-slate-800">${adv.advanceNumber}</span>
-              <span class="text-slate-500">(${adv.purpose})</span>
-            </div>
-            <div class="text-right">
-              <span class="font-mono font-bold text-emerald-800">${formatINR(amt)}</span>
-              <span class="text-[10px] text-slate-400 ml-1">(Rem: ${formatINR(leftoverThisAdv)})</span>
-            </div>
-          </div>
-        `;
-      }).join('');
+function mapSpotCategoryToPurpose(cat) {
+  const c = (cat || '').toLowerCase();
+  if (c.includes('fertilizer') || c.includes('pesticide')) return 'Fertilizer & Pesticide';
+  if (c.includes('seed')) return 'Seeds';
+  if (c.includes('cutting') || c.includes('machine') || c.includes('labor')) return 'Machinery & Harvesting';
+  if (c.includes('cash') || c.includes('money')) return 'Cultivation';
+  return 'Other';
+}
+
+function revertBillSettlement(bill) {
+  if (!bill) return;
+  // 1. Reverse ledger advance deductions
+  const dedList = getBillDeductionsList(bill);
+  dedList.forEach(d => {
+    const adv = state.advances.find(a => a.id === d.advanceId);
+    if (adv) {
+      adv.deductedAmount = Math.max(0, Math.round(((Number(adv.deductedAmount) || 0) - (Number(d.amountDeducted) || 0)) * 100) / 100);
+      updateAdvanceStatus(adv);
+      if (adv.deductionHistory) {
+        adv.deductionHistory = adv.deductionHistory.filter(h => h.billId !== bill.id && h.billNumber !== bill.billNumber);
+      }
     }
-  }
+  });
+
+  // 2. Remove auto-created Patti Spot Entry advances tied exclusively to this Patti
+  const spotLinkedIds = new Set((bill.spotDeductions || []).map(s => s.linkedAdvanceId).filter(Boolean));
+  state.advances = state.advances.filter(a => {
+    if (spotLinkedIds.has(a.id)) return false;
+    if (a.sourceSheet === 'Patti Spot Entry' && (a.linkedPattiId === bill.id || a.linkedPattiNumber === bill.billNumber)) return false;
+    return true;
+  });
 }
 
 function handleSaveBill(e) {
@@ -1809,141 +2516,228 @@ function handleSaveBill(e) {
   const farmer = getFarmerById(farmerId);
 
   let commodity = document.getElementById('bill-commodity').value;
-  if (commodity === 'CUSTOM') {
-    const customName = document.getElementById('bill-custom-commodity').value.trim();
-    if (!customName) {
-      alert('Please enter the custom commodity name.');
-      return;
-    }
-    commodity = customName;
-    if (!state.customCommodities.includes(customName)) {
-      state.customCommodities.push(customName);
-    }
-  }
-
   const grossAmount = parseFloat(document.getElementById('bill-gross-amount').value);
   if (isNaN(grossAmount) || grossAmount <= 0) {
-    alert('Please enter a valid Gross Bill Amount (₹) greater than 0.');
+    alert('Please enter produce Net Qty & Rate or a valid Total Patti Amount (₹) greater than 0.');
     return;
   }
 
   const billNumber = document.getElementById('bill-number').value.trim() || getNextBillNumber();
   const billDate = document.getElementById('bill-date').value || new Date().toISOString().split('T')[0];
+  const bags = parseFloat(document.getElementById('bill-bags').value) || 0;
   const quantity = parseFloat(document.getElementById('bill-quantity').value) || null;
   const unit = document.getElementById('bill-unit').value || 'Quintals';
   const rate = parseFloat(document.getElementById('bill-rate').value) || null;
+  const adathRateInput = parseFloat(document.getElementById('bill-adath-rate').value);
+  const adathRate = isNaN(adathRateInput) ? 1 : Math.max(0, adathRateInput);
+  const hamaliRateInput = parseFloat(document.getElementById('bill-hamali-rate').value);
+  const hamaliRate = isNaN(hamaliRateInput) ? 10 : Math.max(0, hamaliRateInput);
   const notes = document.getElementById('bill-notes').value.trim();
+  const syncSpotToAdvances = document.getElementById('patti-sync-spot-to-advances')?.checked !== false;
 
-  const deductions = [];
-  let totalDeductions = 0;
+  // Validate selected ledger deductions before mutating state
+  const oldBill = editingBillId ? state.bills.find(b => b.id === editingBillId) : null;
+  const oldDedMap = {};
+  if (oldBill) {
+    getBillDeductionsList(oldBill).forEach(d => {
+      oldDedMap[d.advanceId] = (oldDedMap[d.advanceId] || 0) + (Number(d.amountDeducted) || 0);
+    });
+  }
 
   for (const [advanceId, deductAmount] of Object.entries(activeBillDeductions)) {
     const numAmt = parseFloat(deductAmount);
     if (numAmt > 0) {
       const adv = state.advances.find(a => a.id === advanceId);
       if (adv) {
-        if (numAmt > adv.unpaidBalance) {
-          alert(`Deduction amount for ${adv.advanceNumber} (${formatINR(numAmt)}) cannot exceed its unpaid balance (${formatINR(adv.unpaidBalance)}).`);
+        const maxAllowed = Math.round(((Number(adv.unpaidBalance) || 0) + (oldDedMap[adv.id] || 0)) * 100) / 100;
+        if (numAmt > maxAllowed + 0.01) {
+          alert(`Deduction amount for ${adv.advanceNumber} (${formatINR(numAmt)}) cannot exceed its available balance (${formatINR(maxAllowed)}).`);
           return;
         }
+      }
+    }
+  }
 
-        const remBefore = adv.unpaidBalance;
-        const remAfter = remBefore - numAmt;
+  const pattiId = oldBill ? oldBill.id : ('BILL-' + Date.now());
+
+  // If editing existing Patti, cleanly revert its prior deductions & spot entries before applying new ones
+  if (oldBill) {
+    revertBillSettlement(oldBill);
+  }
+
+  const adathAmount = Math.round((grossAmount * (adathRate / 100)) * 100) / 100;
+  const hamaliAmount = Math.round((bags * hamaliRate) * 100) / 100;
+  const netAfterMandiCharges = Math.max(0, Math.round((grossAmount - adathAmount - hamaliAmount) * 100) / 100);
+
+  const deductions = [];
+  let ledgerDeductionsTotal = 0;
+
+  for (const [advanceId, deductAmount] of Object.entries(activeBillDeductions)) {
+    const numAmt = Math.round((parseFloat(deductAmount) || 0) * 100) / 100;
+    if (numAmt > 0) {
+      const adv = state.advances.find(a => a.id === advanceId);
+      if (adv) {
+        const remBefore = Number(adv.unpaidBalance) || 0;
+        const clampedAmt = Math.min(numAmt, remBefore);
+        const remAfter = Math.max(0, Math.round((remBefore - clampedAmt) * 100) / 100);
 
         deductions.push({
           advanceId: adv.id,
           advanceNumber: adv.advanceNumber,
           advancePurpose: adv.purpose,
           advanceOriginalAmount: adv.originalAmount,
-          amountDeducted: numAmt,
+          amountDeducted: clampedAmt,
           advanceRemainingBalanceBefore: remBefore,
           advanceRemainingBalanceAfter: remAfter
         });
 
-        totalDeductions += numAmt;
+        adv.deductedAmount = Math.round(((Number(adv.deductedAmount) || 0) + clampedAmt) * 100) / 100;
+        updateAdvanceStatus(adv);
+
+        if (!adv.deductionHistory) adv.deductionHistory = [];
+        adv.deductionHistory.push({
+          billId: pattiId,
+          billNumber: billNumber,
+          pattiNumber: billNumber,
+          commodity: commodity,
+          amountDeducted: clampedAmt,
+          deductionDate: billDate,
+          notes: `Settled in ${commodity} Patti ${billNumber}`
+        });
+
+        ledgerDeductionsTotal += clampedAmt;
       }
     }
   }
 
-  const netPayableCash = Math.max(0, grossAmount - totalDeductions);
+  // Handle unrecorded / spot deductions entered directly in Patti
+  const spotDeductions = [];
+  let spotDeductionsTotal = 0;
+  const cleanSpotRows = pattiSpotDeductions
+    .map(r => ({
+      category: r.category || 'Cash / Money',
+      description: (r.description || '').trim() || (r.category || 'Spot Supply'),
+      amount: Math.round((parseFloat(r.amount) || 0) * 100) / 100
+    }))
+    .filter(r => r.amount > 0);
 
-  // Apply deductions to advances
-  deductions.forEach(d => {
-    const adv = state.advances.find(a => a.id === d.advanceId);
-    if (adv) {
-      adv.deductedAmount = (Number(adv.deductedAmount) || 0) + d.amountDeducted;
-      updateAdvanceStatus(adv);
-
-      if (!adv.deductionHistory) adv.deductionHistory = [];
-      adv.deductionHistory.push({
-        billId: billNumber,
-        billNumber: billNumber,
-        commodity: commodity,
-        amountDeducted: d.amountDeducted,
-        deductionDate: billDate,
-        notes: `Deducted against ${commodity} Bill #${billNumber}`
-      });
+  cleanSpotRows.forEach((item, idx) => {
+    let linkedAdvId = null;
+    if (syncSpotToAdvances) {
+      const spotAdvNum = getNextAdvanceNumber();
+      linkedAdvId = `ADV-SPOT-${Date.now()}-${idx}`;
+      const newSpotAdv = {
+        id: linkedAdvId,
+        advanceNumber: spotAdvNum,
+        farmerId: farmer.id,
+        farmerName: farmer.name,
+        date: billDate,
+        originalAmount: item.amount,
+        deductedAmount: item.amount,
+        unpaidBalance: 0,
+        purpose: mapSpotCategoryToPurpose(item.category),
+        notes: `${item.category}: ${item.description} [Entered & Settled in Patti ${billNumber}]`,
+        status: 'PAID',
+        linkedPattiId: pattiId,
+        linkedPattiNumber: billNumber,
+        deductionHistory: [{
+          billId: pattiId,
+          billNumber: billNumber,
+          pattiNumber: billNumber,
+          commodity: commodity,
+          amountDeducted: item.amount,
+          deductionDate: billDate,
+          notes: `Direct entry settled in Patti ${billNumber}`
+        }],
+        year: billDate.split('-')[0],
+        sourceSheet: 'Patti Spot Entry'
+      };
+      state.advances.unshift(newSpotAdv);
     }
+
+    spotDeductions.push({
+      category: item.category,
+      description: item.description,
+      amount: item.amount,
+      linkedAdvanceId: linkedAdvId
+    });
+    spotDeductionsTotal += item.amount;
   });
+
+  const totalAdvancesDeducted = Math.round((ledgerDeductionsTotal + spotDeductionsTotal) * 100) / 100;
+  const netPayableCash = Math.max(0, Math.round((netAfterMandiCharges - totalAdvancesDeducted) * 100) / 100);
+  const excessShortfall = Math.max(0, Math.round((totalAdvancesDeducted - netAfterMandiCharges) * 100) / 100);
 
   const farmerRemainingAdvances = state.advances
     .filter(a => a.farmerId === farmerId)
     .reduce((sum, a) => sum + (Number(a.unpaidBalance) || 0), 0);
 
-  const newBill = {
-    id: 'BILL-' + Date.now(),
+  const pattiObj = {
+    id: pattiId,
     billNumber: billNumber,
     farmerId: farmer.id,
     farmerName: farmer.name,
     farmerVillage: farmer.village,
     date: billDate,
     commodity: commodity,
+    bags: bags,
     quantity: quantity,
     unit: unit,
     rate: rate,
     grossAmount: grossAmount,
-    totalAdvancesDeducted: totalDeductions,
+    adathRate: adathRate,
+    adathAmount: adathAmount,
+    hamaliRate: hamaliRate,
+    hamaliAmount: hamaliAmount,
+    netAfterMandiCharges: netAfterMandiCharges,
+    ledgerAdvancesDeducted: Math.round(ledgerDeductionsTotal * 100) / 100,
+    spotDeductionsTotal: Math.round(spotDeductionsTotal * 100) / 100,
+    totalAdvancesDeducted: totalAdvancesDeducted,
+    deductedAdvancesTotal: totalAdvancesDeducted,
     netPayableCash: netPayableCash,
+    excessShortfall: excessShortfall,
     leftoverAdvancesCarriedForward: farmerRemainingAdvances,
     deductions: deductions,
+    spotDeductions: spotDeductions,
     notes: notes,
     year: billDate.split('-')[0],
-    sourceSheet: 'MANUAL ENTRY',
-    createdAt: new Date().toISOString()
+    sourceSheet: oldBill ? (oldBill.sourceSheet || 'PATTI ENTRY') : 'PATTI ENTRY',
+    createdAt: oldBill ? (oldBill.createdAt || new Date().toISOString()) : new Date().toISOString()
   };
 
-  state.bills.unshift(newBill);
+  if (oldBill) {
+    const idx = state.bills.findIndex(b => b.id === oldBill.id);
+    if (idx !== -1) state.bills[idx] = pattiObj;
+  } else {
+    state.bills.unshift(pattiObj);
+  }
+
+  // Prune settled advance selections from Advances tab picker
+  selectedAdvancesForPatti = selectedAdvancesForPatti.filter(id => {
+    const a = state.advances.find(x => x.id === id);
+    return a && a.status !== 'PAID' && (Number(a.unpaidBalance) || 0) > 0;
+  });
+
+  editingBillId = null;
   saveState();
   closeModal('modal-new-bill');
   renderActiveView();
 
-  showToast(`Bill ${billNumber} created! Net Cash Paid to Farmer: ${formatINR(netPayableCash)}`);
-  viewBillReceipt(newBill.id);
+  showToast(`Patti ${billNumber} ${oldBill ? 'updated' : 'created'}! Net Cash Paid: ${formatINR(netPayableCash)}`);
+  viewBillReceipt(pattiObj.id);
 }
 
 function deleteBill(billId) {
   const bill = state.bills.find(b => b.id === billId);
   if (!bill) return;
 
-  if (confirm(`Are you sure you want to delete Bill ${bill.billNumber}? This will REVERT all ${formatINR(bill.totalAdvancesDeducted)} advance deductions back to the farmer's unpaid advances.`)) {
-    if (bill.deductions && bill.deductions.length > 0) {
-      bill.deductions.forEach(d => {
-        const adv = state.advances.find(a => a.id === d.advanceId);
-        if (adv) {
-          adv.deductedAmount = Math.max(0, (Number(adv.deductedAmount) || 0) - d.amountDeducted);
-          updateAdvanceStatus(adv);
-
-          if (adv.deductionHistory) {
-            adv.deductionHistory = adv.deductionHistory.filter(h => h.billNumber !== bill.billNumber && h.billId !== bill.id);
-          }
-        }
-      });
-    }
-
+  const totalDed = getBillAdvDeducted(bill);
+  if (confirm(`Are you sure you want to delete Patti ${bill.billNumber}? This will REVERT all ${formatINR(totalDed)} advance deductions back to the farmer's unpaid advances.`)) {
+    revertBillSettlement(bill);
     state.bills = state.bills.filter(b => b.id !== billId);
     saveState();
     renderActiveView();
-    showToast(`Bill ${bill.billNumber} deleted and advance deductions reversed.`);
+    showToast(`Patti ${bill.billNumber} deleted and advance deductions reversed.`);
   }
 }
 
@@ -1951,52 +2745,104 @@ function deleteBill(billId) {
 // RECEIPT & STATEMENT MODALS
 // ==========================================
 
+function viewBillReceiptByRef(billId, billNumber) {
+  const bill = state.bills.find(b => b.id === billId || b.billNumber === billNumber || b.billNumber === billId);
+  if (!bill) {
+    showToast('Linked Patti record not found.');
+    return;
+  }
+  viewBillReceipt(bill.id);
+}
+
+function setReceiptLang(lang) {
+  pattiReceiptLang = lang;
+  const btns = {
+    bilingual: document.getElementById('receipt-lang-bi'),
+    hi: document.getElementById('receipt-lang-hi'),
+    en: document.getElementById('receipt-lang-en')
+  };
+  Object.entries(btns).forEach(([key, el]) => {
+    if (!el) return;
+    if (key === lang) {
+      el.className = 'px-2 py-1 rounded bg-emerald-700 text-white cursor-pointer';
+    } else {
+      el.className = 'px-2 py-1 rounded text-slate-600 hover:bg-slate-100 cursor-pointer';
+    }
+  });
+  if (activeReceiptBillId) {
+    viewBillReceipt(activeReceiptBillId);
+  }
+}
+
 function viewBillReceipt(billId) {
   const bill = state.bills.find(b => b.id === billId);
   if (!bill) return;
 
+  activeReceiptBillId = bill.id;
   const farmer = getFarmerById(bill.farmerId);
-  const deductions = bill.deductions || [];
+  const deductions = getBillDeductionsList(bill);
+  const spotList = bill.spotDeductions || [];
+  const totalAdvDed = getBillAdvDeducted(bill);
+  const adathRate = bill.adathRate !== undefined ? Number(bill.adathRate) : 0;
+  const adathAmt = Number(bill.adathAmount) || 0;
+  const bags = Number(bill.bags) || 0;
+  const hamaliRate = bill.hamaliRate !== undefined ? Number(bill.hamaliRate) : 10;
+  const hamaliAmt = Number(bill.hamaliAmount) || 0;
+  const netAfterMandi = bill.netAfterMandiCharges !== undefined
+    ? Number(bill.netAfterMandiCharges)
+    : Math.max(0, (Number(bill.grossAmount) || 0) - adathAmt - hamaliAmt);
+
+  const T = (en, hi) => {
+    if (pattiReceiptLang === 'hi') return hi;
+    if (pattiReceiptLang === 'en') return en;
+    return `${en} <span class="text-slate-500 font-normal">(${hi})</span>`;
+  };
 
   const container = document.getElementById('receipt-content');
   if (!container) return;
 
   container.innerHTML = `
-    <div class="print-area bg-white p-6 max-w-xl mx-auto border border-slate-200 rounded-xl shadow-sm text-slate-800">
+    <div class="print-area bg-white p-6 max-w-2xl mx-auto border border-slate-200 rounded-xl shadow-sm text-slate-800">
       <div class="text-center pb-4 border-b-2 border-emerald-800">
-        <h2 class="text-xl font-extrabold text-emerald-900 tracking-wide uppercase">GURURAJ TRADING COMPANY (GTCO)</h2>
-        <div class="text-xs text-slate-600 font-medium">Agricultural Pulse & Grain Merchant • APMC Mandi</div>
+        <h2 class="text-xl font-extrabold text-emerald-900 tracking-wide uppercase">
+          ${pattiReceiptLang === 'hi' ? 'गुरुराज ट्रेडिंग कंपनी (GTCO)' : (pattiReceiptLang === 'en' ? 'GURURAJ TRADING COMPANY (GTCO)' : 'GURURAJ TRADING COMPANY (GTCO) • गुरुराज ट्रेडिंग कंपनी')}
+        </h2>
+        <div class="text-xs text-slate-600 font-medium">
+          ${pattiReceiptLang === 'hi' ? 'कृषि उपज एवं अनाज व्यापारी • APMC मंडी' : 'Agricultural Pulse & Grain Merchant • APMC Mandi'}
+        </div>
         <div class="text-[11px] text-slate-500 mt-0.5">Mandi Yard, Neelahalli • Phone: +91 94481 00000</div>
         <div class="mt-2 inline-block px-3 py-0.5 bg-emerald-100 text-emerald-900 text-xs font-bold rounded-full">
-          COMMODITY PURCHASE & ADVANCE SETTLEMENT BILL
+          ${pattiReceiptLang === 'hi' ? 'किसान विक्रय पट्टी एवं उधारी चुकता रसीद' : (pattiReceiptLang === 'en' ? 'PRODUCE PATTI & ADVANCE SETTLEMENT BILL' : 'PRODUCE PATTI & ADVANCE SETTLEMENT • किसान विक्रय पट्टी रसीद')}
         </div>
       </div>
 
       <div class="grid grid-cols-2 gap-4 my-4 text-xs">
         <div>
-          <div class="text-slate-500 font-medium">Farmer Details:</div>
-          <div class="font-bold text-sm text-slate-900">${bill.farmerName}</div>
-          <div>Village: <span class="font-medium">${bill.farmerVillage || (farmer ? farmer.village : 'Neelahalli Mandi')}</span></div>
+          <div class="text-slate-500 font-medium">${T('Farmer Name', 'किसान का नाम')}:</div>
+          <div class="font-bold text-sm text-slate-900">${escapeHtml(bill.farmerName)}</div>
+          <div>${T('Village', 'गाँव')}: <span class="font-medium">${escapeHtml(bill.farmerVillage || (farmer ? farmer.village : 'Neelahalli Mandi'))}</span></div>
         </div>
         <div class="text-right">
-          <div>Bill Number: <span class="font-mono font-bold text-sm text-emerald-800">${bill.billNumber}</span></div>
-          <div>Bill Date: <span class="font-medium">${formatDate(bill.date)}</span></div>
-          <div>Mode: <span class="font-medium">Produce Adjustment & Cash</span></div>
+          <div>${T('Patti No.', 'पट्टी क्र.')}: <span class="font-mono font-bold text-sm text-emerald-800">${escapeHtml(bill.billNumber)}</span></div>
+          <div>${T('Date', 'दिनांक')}: <span class="font-medium">${formatDate(bill.date)}</span></div>
+          <div>${T('Mode', 'भुगतान माध्यम')}: <span class="font-medium">${T('Produce Settlement & Cash', 'फसल समायोजन व नकद')}</span></div>
         </div>
       </div>
 
       <table class="w-full text-xs border border-slate-200 mb-4">
         <thead class="bg-slate-100 text-slate-700 font-semibold border-b border-slate-200">
           <tr>
-            <th class="py-2 px-3 text-left">Commodity Produce</th>
-            <th class="py-2 px-3 text-right">Quantity</th>
-            <th class="py-2 px-3 text-right">Rate / Unit</th>
-            <th class="py-2 px-3 text-right">Gross Value</th>
+            <th class="py-2 px-3 text-left">${T('Commodity', 'फसल / जिन्स')}</th>
+            <th class="py-2 px-3 text-right">${T('Bags', 'बोरी')}</th>
+            <th class="py-2 px-3 text-right">${T('Net Qty', 'शुद्ध वजन')}</th>
+            <th class="py-2 px-3 text-right">${T('Rate', 'भाव')}</th>
+            <th class="py-2 px-3 text-right">${T('Gross Total', 'कुल राशि')}</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <td class="py-2.5 px-3 font-semibold text-slate-800">${bill.commodity}</td>
+            <td class="py-2.5 px-3 font-semibold text-slate-800">${escapeHtml(bill.commodity)}</td>
+            <td class="py-2.5 px-3 font-mono text-right">${bags > 0 ? bags : '-'}</td>
             <td class="py-2.5 px-3 font-mono text-right">${bill.quantity ? `${bill.quantity} ${bill.unit || 'Qtl'}` : '-'}</td>
             <td class="py-2.5 px-3 font-mono text-right">${bill.rate ? formatINR(bill.rate) : '-'}</td>
             <td class="py-2.5 px-3 font-mono font-bold text-right text-slate-900">${formatINR(bill.grossAmount)}</td>
@@ -2004,27 +2850,28 @@ function viewBillReceipt(billId) {
         </tbody>
       </table>
 
-      <div class="mb-4">
+      <!-- Ledger Advance Deductions Table -->
+      <div class="mb-3">
         <div class="text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5 flex items-center justify-between">
-          <span>Advance Deductions Settled in this Bill:</span>
-          <span class="text-emerald-800 font-mono">${formatINR(bill.totalAdvancesDeducted)}</span>
+          <span>${T('Ledger Advances Deducted', 'खाते की उधारी / अग्रिम कटौती')}:</span>
+          <span class="text-emerald-800 font-mono">${formatINR(bill.ledgerAdvancesDeducted ?? deductions.reduce((s, d) => s + (Number(d.amountDeducted) || 0), 0))}</span>
         </div>
         ${deductions.length > 0 ? `
           <table class="w-full text-[11px] border border-slate-200">
             <thead class="bg-amber-50/70 text-slate-700 border-b border-slate-200">
               <tr>
-                <th class="py-1 px-2 text-left">Adv #</th>
-                <th class="py-1 px-2 text-left">Purpose / Item</th>
-                <th class="py-1 px-2 text-right">Original</th>
-                <th class="py-1 px-2 text-right">Deducted Now</th>
-                <th class="py-1 px-2 text-right">Leftover Carryover</th>
+                <th class="py-1 px-2 text-left">${T('Adv #', 'क्र.')}</th>
+                <th class="py-1 px-2 text-left">${T('Purpose / Supply', 'विवरण / सामान')}</th>
+                <th class="py-1 px-2 text-right">${T('Original', 'मूल राशि')}</th>
+                <th class="py-1 px-2 text-right">${T('Deducted', 'कटौती')}</th>
+                <th class="py-1 px-2 text-right">${T('Leftover', 'बाकी')}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
               ${deductions.map(d => `
                 <tr>
-                  <td class="py-1.5 px-2 font-mono font-semibold">${d.advanceNumber}</td>
-                  <td class="py-1.5 px-2 text-slate-700 font-medium">${d.advancePurpose}</td>
+                  <td class="py-1.5 px-2 font-mono font-semibold">${escapeHtml(d.advanceNumber)}</td>
+                  <td class="py-1.5 px-2 text-slate-700 font-medium">${escapeHtml(d.advancePurpose)}</td>
                   <td class="py-1.5 px-2 font-mono text-right">${formatINR(d.advanceOriginalAmount)}</td>
                   <td class="py-1.5 px-2 font-mono text-right font-bold text-emerald-800">${formatINR(d.amountDeducted)}</td>
                   <td class="py-1.5 px-2 font-mono text-right text-amber-700">${formatINR(d.advanceRemainingBalanceAfter)}</td>
@@ -2034,42 +2881,92 @@ function viewBillReceipt(billId) {
           </table>
         ` : `
           <div class="text-xs text-slate-400 italic p-2 bg-slate-50 border border-slate-200 rounded">
-            No advance deductions were adjusted in this bill.
+            ${T('No ledger advances selected in this Patti.', 'इस पट्टी में कोई खाता उधारी नहीं काटी गई।')}
           </div>
         `}
       </div>
 
-      <div class="bg-slate-50 p-3 rounded-lg border border-slate-200 space-y-1.5 text-xs mb-4">
+      ${spotList.length > 0 ? `
+        <div class="mb-4">
+          <div class="text-xs font-bold text-amber-900 uppercase tracking-wider mb-1.5 flex items-center justify-between">
+            <span>${T('Additional Cash / Fertilizer / Pesticide Items', 'अतिरिक्त नकद / खाद / कीटनाशक कटौती')}:</span>
+            <span class="text-amber-800 font-mono">${formatINR(spotList.reduce((s, x) => s + (Number(x.amount) || 0), 0))}</span>
+          </div>
+          <table class="w-full text-[11px] border border-amber-200">
+            <thead class="bg-amber-50 text-amber-900 border-b border-amber-200">
+              <tr>
+                <th class="py-1 px-2 text-left">${T('Type', 'प्रकार')}</th>
+                <th class="py-1 px-2 text-left">${T('Description / Item', 'विवरण')}</th>
+                <th class="py-1 px-2 text-right">${T('Amount', 'राशि')}</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-amber-100">
+              ${spotList.map(s => `
+                <tr>
+                  <td class="py-1.5 px-2 font-semibold text-amber-900">${escapeHtml(s.category)}</td>
+                  <td class="py-1.5 px-2 text-slate-700">${escapeHtml(s.description)}</td>
+                  <td class="py-1.5 px-2 font-mono text-right font-bold text-amber-900">${formatINR(s.amount)}</td>
+                </tr>
+              `).join('')}
+            </tbody>
+          </table>
+        </div>
+      ` : ''}
+
+      <div class="bg-slate-50 p-3.5 rounded-lg border border-slate-200 space-y-1.5 text-xs mb-4">
         <div class="flex justify-between">
-          <span class="text-slate-600">Gross Commodity Sale Value:</span>
+          <span class="text-slate-600">${T('Gross Produce Sale Value', 'कुल उपज राशि')}:</span>
           <span class="font-mono font-bold text-slate-800">${formatINR(bill.grossAmount)}</span>
         </div>
-        <div class="flex justify-between text-amber-800 font-semibold">
-          <span>Less: Total Advances Deducted:</span>
-          <span class="font-mono">- ${formatINR(bill.totalAdvancesDeducted)}</span>
+        ${adathAmt > 0 || adathRate > 0 ? `
+          <div class="flex justify-between text-amber-800">
+            <span>${T(`Less: Adath / Commission (${adathRate}%)`, `घटाव: आढ़त / कमीशन (${adathRate}%)`)}:</span>
+            <span class="font-mono font-semibold">- ${formatINR(adathAmt)}</span>
+          </div>
+        ` : ''}
+        ${hamaliAmt > 0 || bags > 0 ? `
+          <div class="flex justify-between text-amber-800">
+            <span>${T(`Less: Hamali (${bags} Bags × ₹${hamaliRate})`, `घटाव: हमाली (${bags} बोरी × ₹${hamaliRate})`)}:</span>
+            <span class="font-mono font-semibold">- ${formatINR(hamaliAmt)}</span>
+          </div>
+        ` : ''}
+        ${(adathAmt > 0 || hamaliAmt > 0) ? `
+          <div class="flex justify-between font-bold text-slate-800 pt-1 border-t border-slate-200">
+            <span>${T('Net Produce Value After Mandi Charges', 'मंडी खर्च बाद शुद्ध राशि')}:</span>
+            <span class="font-mono">${formatINR(netAfterMandi)}</span>
+          </div>
+        ` : ''}
+        <div class="flex justify-between text-amber-900 font-semibold">
+          <span>${T('Less: Total Advances & Supplies Deducted', 'घटाव: कुल अग्रिम व सामान कटौती')}:</span>
+          <span class="font-mono">- ${formatINR(totalAdvDed)}</span>
         </div>
-        <div class="pt-2 border-t border-slate-300 flex justify-between items-center text-sm">
-          <span class="font-extrabold text-emerald-900">NET CASH PAYABLE TO FARMER:</span>
+        <div class="pt-2 border-t-2 border-emerald-400 flex justify-between items-center text-sm bg-emerald-50/80 p-2 rounded">
+          <span class="font-extrabold text-emerald-950">${T('NET CASH PAYABLE TO FARMER', 'किसान को शुद्ध देय राशि')}:</span>
           <span class="font-mono font-extrabold text-base text-emerald-700">${formatINR(bill.netPayableCash)}</span>
         </div>
+        ${(bill.excessShortfall || 0) > 0 ? `
+          <div class="text-[11px] text-red-700 font-semibold font-mono text-right">
+            ${T('Shortfall Balance Still Recoverable from Farmer', 'किसान से शेष वसूली योग्य राशि')}: ${formatINR(bill.excessShortfall)}
+          </div>
+        ` : ''}
         <div class="pt-1.5 border-t border-dashed border-slate-200 flex justify-between text-[11px] text-slate-500 font-mono">
-          <span>Farmer Unpaid Advance Balance Carried Forward:</span>
+          <span>${T('Remaining Unpaid Advance Balance', 'बकाया उधारी शेष')}:</span>
           <span class="font-bold text-slate-700">${formatINR(bill.leftoverAdvancesCarriedForward || 0)}</span>
         </div>
       </div>
 
-      ${bill.notes ? `<div class="text-[11px] text-slate-500 italic mb-4">Note: "${bill.notes}"</div>` : ''}
+      ${bill.notes ? `<div class="text-[11px] text-slate-500 italic mb-4">${T('Note', 'टिप्पणी')}: "${escapeHtml(bill.notes)}"</div>` : ''}
 
       <div class="grid grid-cols-2 gap-8 pt-8 mt-4 border-t border-slate-200 text-xs text-center">
         <div>
           <div class="h-10 border-b border-dashed border-slate-400"></div>
-          <div class="mt-1 font-medium text-slate-700">Farmer Signature / Thumb</div>
-          <div class="text-[10px] text-slate-400">${bill.farmerName}</div>
+          <div class="mt-1 font-medium text-slate-700">${T('Farmer Signature / Thumb', 'किसान के हस्ताक्षर / अंगूठा')}</div>
+          <div class="text-[10px] text-slate-400">${escapeHtml(bill.farmerName)}</div>
         </div>
         <div>
           <div class="h-10 border-b border-dashed border-slate-400"></div>
-          <div class="mt-1 font-medium text-slate-700">For Gururaj Trading Co. (GTCO)</div>
-          <div class="text-[10px] text-slate-400">Authorized Mandi Trader Sign</div>
+          <div class="mt-1 font-medium text-slate-700">${T('For Gururaj Trading Co. (GTCO)', 'गुरुराज ट्रेडिंग कंपनी (GTCO)')}</div>
+          <div class="text-[10px] text-slate-400">${T('Authorized Signatory', 'अधिकृत हस्ताक्षर')}</div>
         </div>
       </div>
     </div>
@@ -2195,7 +3092,7 @@ function viewFarmerStatement(farmerId) {
                     <td class="py-1.5 px-2 text-slate-500">${formatDate(b.date)}</td>
                     <td class="py-1.5 px-2 font-medium">${b.commodity}</td>
                     <td class="py-1.5 px-2 font-mono text-right">${formatINR(b.grossAmount)}</td>
-                    <td class="py-1.5 px-2 font-mono text-right text-amber-700 font-medium">${formatINR(b.totalAdvancesDeducted)}</td>
+                    <td class="py-1.5 px-2 font-mono text-right text-amber-700 font-medium">${formatINR(getBillAdvDeducted(b))}</td>
                     <td class="py-1.5 px-2 font-mono text-right text-emerald-800 font-bold">${formatINR(b.netPayableCash)}</td>
                   </tr>
                 `).join('')}
@@ -2414,15 +3311,22 @@ function exportExcelLedger() {
   const wsAdv = XLSX.utils.json_to_sheet(advData);
   XLSX.utils.book_append_sheet(wb, wsAdv, 'Advances & Inputs');
 
-  // 2. Bills Sheet
+  // 2. Bills / Pattis Sheet
   const billData = state.bills.map(b => ({
-    'Bill ID': b.billNumber,
+    'Patti / Bill ID': b.billNumber,
     'Date': b.date,
     'Year': b.year || '',
     'Farmer Name': b.farmerName,
     'Commodity': b.commodity,
+    'Bags': b.bags || 0,
+    'Quantity': b.quantity || 0,
+    'Unit': b.unit || 'Quintals',
+    'Rate (INR)': b.rate || 0,
     'Gross Amount (INR)': b.grossAmount,
-    'Advances Deducted (INR)': b.totalAdvancesDeducted,
+    'Adath %': b.adathRate !== undefined ? b.adathRate : 0,
+    'Adath Commission (INR)': b.adathAmount || 0,
+    'Hamali (INR)': b.hamaliAmount || 0,
+    'Advances Deducted (INR)': getBillAdvDeducted(b),
     'Net Cash Paid (INR)': b.netPayableCash,
     'Source Sheet': b.sourceSheet || '',
     'Notes': b.notes || ''
@@ -2727,7 +3631,7 @@ function renderFarmersMaster() {
           </span>
         </td>
         <td class="py-3 px-4 text-center">
-          <button onclick="openFarmerStatementModal('${f.id}')" class="inline-flex items-center space-x-1 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition cursor-pointer" title="View complete farmer statement">
+          <button onclick="viewFarmerStatement('${f.id}')" class="inline-flex items-center space-x-1 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 rounded-lg transition cursor-pointer" title="View complete farmer statement">
             <i data-lucide="file-text" class="w-3 h-3"></i>
             <span>Statement</span>
           </button>

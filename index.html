@@ -124,10 +124,10 @@
             <span>+ Advance</span>
           </button>
 
-          <!-- New Bill Button -->
-          <button onclick="openNewBillModal()" class="inline-flex items-center space-x-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white transition shadow-sm">
+          <!-- New Patti / Bill Button -->
+          <button onclick="openNewBillModal()" class="inline-flex items-center space-x-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white transition shadow-sm cursor-pointer">
             <i data-lucide="file-plus" class="w-4 h-4"></i>
-            <span class="hidden md:inline">New Bill</span>
+            <span class="hidden md:inline">+ New Patti / Bill</span>
           </button>
 
           <!-- Backup / Excel Menu -->
@@ -172,7 +172,7 @@
         </button>
         <button id="nav-bills" onclick="setTab('bills')" class="px-4 py-2 text-xs font-semibold rounded-lg text-slate-600 hover:bg-slate-100 flex items-center space-x-2 transition shrink-0">
           <i data-lucide="receipt" class="w-4 h-4"></i>
-          <span>Commodity Bills & Settlements</span>
+          <span>Patti (पट्टी) &amp; Bills</span>
         </button>
         <button id="nav-farmers" onclick="setTab('farmers')" class="px-4 py-2 text-xs font-semibold rounded-lg text-slate-600 hover:bg-slate-100 flex items-center space-x-2 transition shrink-0">
           <i data-lucide="users" class="w-4 h-4"></i>
@@ -381,9 +381,40 @@
         </div>
 
         <div class="flex items-center space-x-2">
-          <button onclick="openRecordAdvanceModal()" class="px-3 py-2 text-xs font-semibold rounded-lg bg-amber-600 hover:bg-amber-700 text-white transition flex items-center space-x-1.5 shadow-xs">
+          <button onclick="openRecordAdvanceModal()" class="px-3 py-2 text-xs font-semibold rounded-lg bg-amber-600 hover:bg-amber-700 text-white transition flex items-center space-x-1.5 shadow-xs cursor-pointer">
             <i data-lucide="plus" class="w-3.5 h-3.5"></i>
             <span>Record Advance</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Sticky Selected Advances -> Patti Transfer Bar -->
+      <div id="advances-patti-transfer-bar" class="hidden p-3.5 rounded-xl bg-gradient-to-r from-emerald-900 to-emerald-800 text-white shadow-md border border-emerald-700 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex items-center space-x-3">
+          <div class="p-2 rounded-lg bg-white/15">
+            <i data-lucide="receipt" class="w-5 h-5 text-emerald-200"></i>
+          </div>
+          <div>
+            <div class="text-xs font-bold flex flex-wrap items-center gap-2">
+              <span id="patti-bar-summary-title">0 advance(s) picked for Patti Settlement</span>
+              <span id="patti-bar-farmer-pill" class="px-2 py-0.5 rounded-full text-[11px] bg-emerald-500/30 border border-emerald-400/40 text-emerald-100 font-semibold"></span>
+            </div>
+            <div id="patti-bar-summary-sub" class="text-[11px] text-emerald-100/90 mt-0.5">
+              Total Picked Amount: <strong id="patti-bar-total-amount" class="font-mono text-white">₹0</strong> — Transfer to Patti to automatically mark these advances as Settled &amp; Paid.
+            </div>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+          <button type="button" onclick="openNewBillFromSelectedAdvances()" class="px-3 py-1.5 text-xs font-bold rounded-lg bg-white text-emerald-900 hover:bg-emerald-50 transition shadow-xs flex items-center space-x-1.5 cursor-pointer">
+            <i data-lucide="file-plus" class="w-3.5 h-3.5 text-emerald-700"></i>
+            <span>Create New Patti with Selected</span>
+          </button>
+          <button type="button" onclick="openLinkToExistingPattiModal()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white border border-emerald-400/40 transition flex items-center space-x-1.5 cursor-pointer">
+            <i data-lucide="link" class="w-3.5 h-3.5"></i>
+            <span>Link to Existing Patti</span>
+          </button>
+          <button type="button" onclick="clearSelectedAdvancesForPatti()" class="px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-white/10 hover:bg-white/20 text-white transition cursor-pointer" title="Clear Selection">
+            Clear
           </button>
         </div>
       </div>
@@ -394,6 +425,12 @@
           <table class="w-full text-left border-collapse">
             <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 text-[11px] uppercase tracking-wider font-semibold">
               <tr>
+                <th class="py-3 px-3 text-center w-20">
+                  <div class="flex flex-col items-center space-y-1">
+                    <span class="text-[10px]">For Patti</span>
+                    <input type="checkbox" id="check-select-all-visible-patti" onchange="toggleSelectAllVisibleAdvancesForPatti(this.checked)" class="w-3.5 h-3.5 rounded border-slate-300 text-emerald-600 accent-emerald-600 cursor-pointer" title="Select all visible unpaid advances">
+                  </div>
+                </th>
                 <th class="py-3 px-4">Adv #</th>
                 <th class="py-3 px-4">Date</th>
                 <th class="py-3 px-4">Farmer & Purpose / Inputs / Deduction Audit</th>
@@ -437,32 +474,33 @@
 
           <!-- Search Input -->
           <div class="relative">
-            <input type="text" id="filter-bill-search" placeholder="Search bill #, farmer, notes..." class="text-xs border border-slate-300 rounded-lg pl-8 pr-3 py-2 w-56 focus:ring-1 focus:ring-emerald-500">
+            <input type="text" id="filter-bill-search" placeholder="Search patti #, farmer, notes..." class="text-xs border border-slate-300 rounded-lg pl-8 pr-3 py-2 w-56 focus:ring-1 focus:ring-emerald-500">
             <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5"></i>
           </div>
         </div>
 
         <div class="flex items-center space-x-2">
-          <button onclick="openNewBillModal()" class="px-3 py-2 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white transition flex items-center space-x-1.5 shadow-xs">
+          <button onclick="openNewBillModal()" class="px-3 py-2 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white transition flex items-center space-x-1.5 shadow-xs cursor-pointer">
             <i data-lucide="plus" class="w-3.5 h-3.5"></i>
-            <span>Create Produce Bill</span>
+            <span>Create New Patti (Bill)</span>
           </button>
         </div>
       </div>
 
-      <!-- Bills Table Card -->
+      <!-- Bills / Pattis Table Card -->
       <div class="bg-white rounded-xl border border-slate-200 shadow-xs overflow-hidden">
         <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse">
             <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 text-[11px] uppercase tracking-wider font-semibold">
               <tr>
-                <th class="py-3 px-4">Bill #</th>
+                <th class="py-3 px-4">Patti / Bill #</th>
                 <th class="py-3 px-4">Date</th>
-                <th class="py-3 px-4">Farmer & Commodity / Deductions Summary</th>
+                <th class="py-3 px-4">Farmer, Crop &amp; Deductions Summary</th>
                 <th class="py-3 px-4 text-right">Gross Value (₹)</th>
+                <th class="py-3 px-4 text-right">Adath (1%) + Hamali (₹)</th>
                 <th class="py-3 px-4 text-right">Advances Deducted (₹)</th>
                 <th class="py-3 px-4 text-right">Net Cash Paid (₹)</th>
-                <th class="py-3 px-4 text-center">Receipt</th>
+                <th class="py-3 px-4 text-center">Patti Receipt &amp; Actions</th>
               </tr>
             </thead>
             <tbody id="bills-table-body" class="divide-y divide-slate-100 text-xs">
@@ -1021,160 +1059,292 @@
     </div>
   </div>
 
-  <!-- 2. CREATE COMMODITY BILL & SETTLEMENT MODAL -->
+  <!-- 2. CREATE / EDIT PATTI (PRODUCE BILL & ADVANCE SETTLEMENT) MODAL -->
   <div id="modal-new-bill" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4 max-h-screen overflow-y-auto backdrop-blur-2xs">
-    <div class="bg-white rounded-2xl max-w-3xl w-full my-8 shadow-2xl border border-slate-100">
-      <div class="p-5 border-b border-slate-200 flex items-center justify-between">
-        <div class="flex items-center space-x-2">
+    <div class="bg-white rounded-2xl max-w-4xl w-full my-6 max-h-[92vh] overflow-y-auto shadow-2xl border border-slate-100">
+      <div class="p-5 border-b border-slate-200 flex items-center justify-between sticky top-0 bg-white z-10">
+        <div class="flex items-center space-x-2.5">
           <div class="p-2 bg-emerald-100 text-emerald-800 rounded-lg">
             <i data-lucide="receipt" class="w-5 h-5 text-emerald-700"></i>
           </div>
           <div>
-            <h3 class="font-bold text-base text-slate-900">Commodity Purchase & Settlement Bill</h3>
-            <p class="text-xs text-slate-500">Record incoming crop lot, rate, and deduct farmer advances</p>
+            <h3 id="modal-patti-title" class="font-bold text-base text-slate-900">Farmer Produce Patti (पट्टी) &amp; Settlement Calculator</h3>
+            <p class="text-xs text-slate-500">Calculate Net Qty × Rate, deduct 1% Adath &amp; ₹10/Bag Hamali, adjust Ledger Advances &amp; extra supplies</p>
           </div>
         </div>
-        <button onclick="closeModal('modal-new-bill')" class="text-slate-400 hover:text-slate-700 p-1 rounded-lg">
+        <button type="button" onclick="closeModal('modal-new-bill')" class="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer">
           <i data-lucide="x" class="w-5 h-5"></i>
         </button>
       </div>
 
       <form onsubmit="handleSaveBill(event)" class="p-5 space-y-4">
-        <!-- Farmer & Meta Grid -->
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <input type="hidden" id="bill-edit-id" value="">
+
+        <!-- 1. Farmer & Meta Grid -->
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
           <div class="md:col-span-2">
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Select Farmer *</label>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Select Farmer (किसान) *</label>
             <select id="bill-farmer-select" required onchange="onBillFarmerSelected(this.value)" class="w-full text-xs border border-slate-300 rounded-lg p-2.5 bg-white focus:ring-1 focus:ring-emerald-500">
               <!-- Populated by JS -->
             </select>
           </div>
           <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Bill Number *</label>
-            <input type="text" id="bill-number" required class="w-full text-xs font-mono border border-slate-300 rounded-lg p-2.5">
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Patti / Bill # *</label>
+            <input type="text" id="bill-number" required class="w-full text-xs font-mono font-bold border border-slate-300 rounded-lg p-2.5">
+          </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-700 mb-1">Patti Date (दिनांक) *</label>
+            <input type="date" id="bill-date" required class="w-full text-xs border border-slate-300 rounded-lg p-2.5">
           </div>
         </div>
 
-        <!-- Commodity, Lot & Pricing Grid -->
+        <!-- 2. Commodity, Bags, Weight & Rate Grid -->
         <div class="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-          <div class="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center space-x-1.5">
-            <i data-lucide="wheat" class="w-4 h-4 text-emerald-700"></i>
-            <span>Produce Lot & Rate Details</span>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-xs font-bold text-slate-700 uppercase tracking-wider flex items-center space-x-1.5">
+              <i data-lucide="wheat" class="w-4 h-4 text-emerald-700"></i>
+              <span>Step 1: Produce Weighment &amp; Total Patti Amount (जिन्स व कुल पट्टी राशि)</span>
+            </div>
+            <span id="bill-gross-formula-hint" class="text-[11px] font-mono text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200">Net Qty × Rate</span>
           </div>
 
-          <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
             <div>
-              <label class="block text-xs font-medium text-slate-600 mb-1">Commodity *</label>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Commodity (फसल) *</label>
               <select id="bill-commodity" required class="w-full text-xs border border-slate-300 rounded-lg p-2 bg-white">
                 <option value="Tur (Pigeon Pea)">Tur (Pigeon Pea)</option>
-                <option value="Moong (Green Gram)" selected>Moong (Green Gram)</option>
-                <option value="Chana (Chickpea)">Chana (Chickpea)</option>
-                <option value="Urad (Black Gram)">Urad (Black Gram)</option>
-                <option value="General Harvest Patti">General Produce Patti</option>
+                <option value="Moog (Green Gram)" selected>Moog (Green Gram)</option>
+                <option value="Chana / Kadli (Chickpea)">Chana / Kadli (Chickpea)</option>
+                <option value="Urad / Udd (Black Gram)">Urad / Udd (Black Gram)</option>
               </select>
             </div>
 
             <div>
-              <label class="block text-xs font-medium text-slate-600 mb-1">Quantity</label>
+              <label class="block text-xs font-medium text-slate-600 mb-1">No. of Bags (बोरी संख्या)</label>
+              <input type="number" id="bill-bags" min="0" step="any" placeholder="0" oninput="onPattiBagsOrChargesChanged()" class="w-full text-xs font-mono font-bold border border-slate-300 rounded-lg p-2 bg-white">
+            </div>
+
+            <div>
+              <label class="block text-xs font-medium text-slate-600 mb-1">Net Quantity (शुद्ध वजन)</label>
               <div class="flex items-center space-x-1">
-                <input type="number" id="bill-quantity" step="any" placeholder="0" oninput="calculateBillGross()" class="w-full text-xs font-mono border border-slate-300 rounded-lg p-2">
-                <select id="bill-unit" class="text-xs border border-slate-300 rounded-lg p-2 bg-white">
-                  <option value="Quintals">Qtl</option>
-                  <option value="Bags">Bags</option>
+                <input type="number" id="bill-quantity" min="0" step="any" placeholder="0" oninput="calculateBillGross()" class="w-full text-xs font-mono border border-slate-300 rounded-lg p-2 bg-white">
+                <select id="bill-unit" onchange="calculateBillGross()" class="text-xs border border-slate-300 rounded-lg p-2 bg-white">
+                  <option value="Quintals" selected>Qtl</option>
                   <option value="kg">kg</option>
+                  <option value="Bags">Bags</option>
                 </select>
               </div>
             </div>
 
             <div>
-              <label class="block text-xs font-medium text-slate-600 mb-1">Rate (₹ / Unit)</label>
-              <input type="number" id="bill-rate" step="any" placeholder="0" oninput="calculateBillGross()" class="w-full text-xs font-mono border border-slate-300 rounded-lg p-2">
+              <label class="block text-xs font-medium text-slate-600 mb-1">Rate ₹ / Unit (भाव)</label>
+              <input type="number" id="bill-rate" min="0" step="any" placeholder="0" oninput="calculateBillGross()" class="w-full text-xs font-mono border border-slate-300 rounded-lg p-2 bg-white">
             </div>
 
             <div>
-              <label class="block text-xs font-bold text-slate-800 mb-1">Gross Bill Value (₹) *</label>
-              <input type="number" id="bill-gross-amount" required step="any" placeholder="0" oninput="updateBillSettlementCalculations()" class="w-full text-xs font-mono font-bold border border-slate-300 rounded-lg p-2 text-right">
+              <label class="block text-xs font-bold text-slate-800 mb-1">Total Patti Amount (₹) *</label>
+              <input type="number" id="bill-gross-amount" required min="0" step="any" placeholder="0" oninput="onManualGrossChanged()" class="w-full text-xs font-mono font-bold border border-emerald-400 rounded-lg p-2 text-right bg-white focus:ring-1 focus:ring-emerald-500">
+            </div>
+          </div>
+
+          <!-- Mandi Deductions Sub-Row: 1% Adath & ₹10/Bag Hamali -->
+          <div class="pt-3 border-t border-slate-200 grid grid-cols-1 md:grid-cols-3 gap-3 items-center">
+            <div class="p-2.5 rounded-lg bg-white border border-amber-200 flex items-center justify-between gap-2">
+              <div>
+                <div class="text-[11px] font-bold text-slate-700">Adath / Commission (आढ़त %)</div>
+                <div class="flex items-center space-x-1 mt-1">
+                  <input type="number" id="bill-adath-rate" min="0" max="100" step="0.1" value="1" oninput="onPattiBagsOrChargesChanged()" class="w-16 text-xs font-mono font-bold border border-slate-300 rounded px-1.5 py-1 text-right">
+                  <span class="text-xs text-slate-500 font-semibold">% of Total</span>
+                </div>
+              </div>
+              <div class="text-right">
+                <div class="text-[10px] uppercase text-amber-700 font-semibold">Less: Adath</div>
+                <div id="patti-adath-preview" class="font-mono font-bold text-sm text-amber-800">- ₹0</div>
+              </div>
+            </div>
+
+            <div class="p-2.5 rounded-lg bg-white border border-amber-200 flex items-center justify-between gap-2">
+              <div>
+                <div class="text-[11px] font-bold text-slate-700">Hamali / Bagging (हमाली)</div>
+                <div class="flex items-center space-x-1 mt-1">
+                  <span class="text-xs text-slate-500">₹</span>
+                  <input type="number" id="bill-hamali-rate" min="0" step="any" value="10" oninput="onPattiBagsOrChargesChanged()" class="w-16 text-xs font-mono font-bold border border-slate-300 rounded px-1.5 py-1 text-right">
+                  <span class="text-xs text-slate-500 font-semibold">/ Bag (<span id="patti-bags-echo">0</span>)</span>
+                </div>
+              </div>
+              <div class="text-right">
+                <div class="text-[10px] uppercase text-amber-700 font-semibold">Less: Hamali</div>
+                <div id="patti-hamali-preview" class="font-mono font-bold text-sm text-amber-800">- ₹0</div>
+              </div>
+            </div>
+
+            <div class="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-between">
+              <div>
+                <div class="text-[10px] uppercase font-bold text-emerald-800">Net Produce After Mandi Charges</div>
+                <div class="text-[10px] text-emerald-700">Gross - Adath (1%) - Hamali</div>
+              </div>
+              <div id="patti-after-mandi-preview" class="font-mono font-extrabold text-sm text-emerald-900">₹0</div>
             </div>
           </div>
         </div>
 
-        <!-- Outstanding Advances Deduction Section -->
-        <div id="bill-farmer-outstanding-section" class="hidden space-y-3">
-          <div class="flex items-center justify-between">
+        <!-- 3. Outstanding Ledger Advances Deduction Section -->
+        <div id="bill-farmer-outstanding-section" class="hidden space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
             <div class="flex items-center space-x-2">
-              <span class="text-xs font-bold text-slate-800 uppercase tracking-wider">Unpaid Advances For Farmer:</span>
+              <span class="text-xs font-bold text-slate-800 uppercase tracking-wider">Step 2: Farmer Ledger Advances (खाता उधारी / अग्रिम):</span>
               <span id="bill-farmer-total-outstanding" class="font-mono font-bold text-xs text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">₹0</span>
             </div>
-            <div class="flex items-center space-x-2">
-              <button type="button" onclick="applyAutoFitFIFODeduction()" class="text-xs font-semibold px-2.5 py-1 rounded bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 flex items-center space-x-1">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" onclick="selectAllOutstandingAdvancesInBill()" class="text-xs font-semibold px-2.5 py-1 rounded bg-blue-50 text-blue-800 hover:bg-blue-100 border border-blue-200 flex items-center space-x-1 cursor-pointer">
+                <i data-lucide="check-square" class="w-3.5 h-3.5 text-blue-700"></i>
+                <span>Select All</span>
+              </button>
+              <button type="button" onclick="applyAutoFitFIFODeduction()" class="text-xs font-semibold px-2.5 py-1 rounded bg-emerald-50 text-emerald-800 hover:bg-emerald-100 border border-emerald-200 flex items-center space-x-1 cursor-pointer">
                 <i data-lucide="zap" class="w-3.5 h-3.5 text-emerald-700"></i>
                 <span>Auto-Fit FIFO</span>
               </button>
-              <button type="button" onclick="clearAllBillDeductions()" class="text-xs text-slate-500 hover:text-slate-800">Clear</button>
+              <button type="button" onclick="clearAllBillDeductions()" class="text-xs px-2 py-1 text-slate-500 hover:text-slate-800 border border-slate-200 rounded bg-white cursor-pointer">Clear</button>
             </div>
           </div>
 
-          <div id="bill-outstanding-advances-list" class="max-h-56 overflow-y-auto space-y-2 border border-slate-200 rounded-xl p-3 bg-slate-50/50">
+          <div id="bill-outstanding-advances-list" class="max-h-52 overflow-y-auto space-y-2 border border-slate-200 rounded-xl p-3 bg-slate-50/50">
             <!-- Populated by JS -->
           </div>
         </div>
 
-        <!-- Live Settlement Calculation Card -->
-        <div class="p-4 rounded-xl border border-emerald-200 bg-emerald-50/40 space-y-2">
-          <div class="flex justify-between text-xs text-slate-700">
-            <span>Gross Commodity Produce Value:</span>
-            <span id="calc-gross-value" class="font-mono font-bold text-slate-900">₹0</span>
+        <!-- 4. Extra / Unrecorded / Spot Cash, Fertilizer, Pesticides Deductions Section -->
+        <div id="patti-spot-deductions-section" class="p-4 rounded-xl bg-amber-50/40 border border-amber-200 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="text-xs font-bold text-amber-950 uppercase tracking-wider flex items-center space-x-1.5">
+                <i data-lucide="plus-circle" class="w-4 h-4 text-amber-700"></i>
+                <span>Step 3: Additional / Unrecorded Cash, Fertilizer &amp; Pesticide Deductions</span>
+              </div>
+              <p class="text-[11px] text-amber-800 mt-0.5">
+                Add any money, DAP/fertilizer, pesticides, cutting machine or labor amounts given that were not written in the advance column.
+              </p>
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" onclick="addPattiSpotDeductionRow('Cash / Money')" class="px-2 py-1 text-[11px] font-semibold bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg cursor-pointer">+ Cash</button>
+              <button type="button" onclick="addPattiSpotDeductionRow('Fertilizer')" class="px-2 py-1 text-[11px] font-semibold bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg cursor-pointer">+ Fertilizer</button>
+              <button type="button" onclick="addPattiSpotDeductionRow('Pesticide')" class="px-2 py-1 text-[11px] font-semibold bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg cursor-pointer">+ Pesticide</button>
+              <button type="button" onclick="addPattiSpotDeductionRow('Cutting Machine / Labor')" class="px-2 py-1 text-[11px] font-semibold bg-white hover:bg-amber-100 text-amber-900 border border-amber-300 rounded-lg cursor-pointer">+ Machine/Labor</button>
+            </div>
           </div>
-          <div class="flex justify-between text-xs text-amber-800 font-semibold">
-            <span>Less: Selected Advance Deductions:</span>
-            <span id="calc-total-deducted" class="font-mono font-bold">- ₹0</span>
+
+          <div id="patti-spot-rows-container" class="space-y-2">
+            <!-- Dynamic extra rows populated by JS -->
           </div>
-          <div class="pt-2 border-t border-emerald-200 flex justify-between items-center text-sm font-extrabold">
-            <span class="text-emerald-900">NET CASH PAYABLE TO FARMER:</span>
-            <span id="calc-net-payable" class="font-mono text-base text-emerald-700">₹0</span>
-          </div>
-          <div class="pt-1.5 border-t border-dashed border-emerald-200 flex justify-between text-[11px] text-slate-500 font-mono">
-            <span>Farmer Unpaid Advance Balance Carried Forward:</span>
-            <span id="calc-leftover-advance" class="font-bold text-slate-700">₹0</span>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
+            <label class="inline-flex items-center space-x-2 text-amber-900 font-medium cursor-pointer">
+              <input type="checkbox" id="patti-sync-spot-to-advances" checked class="w-3.5 h-3.5 rounded border-amber-400 text-emerald-700 accent-emerald-700">
+              <span>Also log these extra entries in Advances Ledger as <strong>Settled &amp; PAID</strong> for complete records</span>
+            </label>
+            <div class="font-mono font-bold text-amber-900">
+              Total Extra Items: <span id="patti-spot-subtotal">₹0</span>
+            </div>
           </div>
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Bill Date *</label>
-            <input type="date" id="bill-date" required class="w-full text-xs border border-slate-300 rounded-lg p-2.5">
+        <!-- 5. Live Complete Settlement Calculation Card -->
+        <div class="p-4 rounded-xl border border-emerald-300 bg-emerald-50/50 space-y-1.5">
+          <div class="flex justify-between text-xs text-slate-700">
+            <span>Gross Produce Value (कुल उपज मूल्य):</span>
+            <span id="calc-gross-value" class="font-mono font-bold text-slate-900">₹0</span>
           </div>
-          <div>
-            <label class="block text-xs font-semibold text-slate-700 mb-1">Notes / APMC Mandi Remark</label>
-            <input type="text" id="bill-notes" placeholder="e.g. Settle advance & return produce" class="w-full text-xs border border-slate-300 rounded-lg p-2.5">
+          <div class="flex justify-between text-xs text-amber-800">
+            <span>Less: Adath / Commission (<span id="calc-adath-pct-label">1</span>% आढ़त):</span>
+            <span id="calc-adath-amount" class="font-mono font-semibold">- ₹0</span>
           </div>
+          <div class="flex justify-between text-xs text-amber-800">
+            <span>Less: Hamali (<span id="calc-hamali-desc-label">0 bags × ₹10</span> हमाली):</span>
+            <span id="calc-hamali-amount" class="font-mono font-semibold">- ₹0</span>
+          </div>
+          <div class="flex justify-between text-xs font-bold text-emerald-900 pt-1 border-t border-emerald-200/80">
+            <span>Net Produce Value After Adath &amp; Hamali:</span>
+            <span id="calc-net-after-mandi" class="font-mono">₹0</span>
+          </div>
+          <div class="flex justify-between text-xs text-amber-900 pt-1">
+            <span>Less: Selected Ledger Advances (चयनित अग्रिम कटौती):</span>
+            <span id="calc-ledger-advances-deducted" class="font-mono font-semibold">- ₹0</span>
+          </div>
+          <div class="flex justify-between text-xs text-amber-900">
+            <span>Less: Extra Unrecorded Supplies / Cash Entered:</span>
+            <span id="calc-spot-deducted" class="font-mono font-semibold">- ₹0</span>
+          </div>
+          <div class="flex justify-between text-xs text-amber-950 font-bold">
+            <span>Less: Total Advances &amp; Supplies Deducted (कुल उधारी कटौती):</span>
+            <span id="calc-total-deducted" class="font-mono">- ₹0</span>
+          </div>
+
+          <div id="calc-warning-msg" class="hidden p-2 rounded-lg bg-red-100 border border-red-300 text-red-800 text-xs font-semibold"></div>
+
+          <div class="pt-2 border-t-2 border-emerald-300 flex justify-between items-center text-sm font-extrabold">
+            <span class="text-emerald-950">NET CASH PAYABLE TO FARMER (किसान को शुद्ध भुगतान):</span>
+            <span id="calc-net-payable" class="font-mono text-lg text-emerald-700">₹0</span>
+          </div>
+          <div class="pt-1 border-t border-dashed border-emerald-200 flex justify-between text-[11px] text-slate-600 font-mono">
+            <span>Remaining Unpaid Ledger Advance Balance Carried Forward:</span>
+            <span id="calc-leftover-advance" class="font-bold text-slate-800">₹0</span>
+          </div>
+        </div>
+
+        <div>
+          <label class="block text-xs font-semibold text-slate-700 mb-1">Patti Notes / APMC Mandi Remark (टिप्पणी)</label>
+          <input type="text" id="bill-notes" placeholder="e.g. Tur Patti settled after 1% Adath, Hamali & all advances" class="w-full text-xs border border-slate-300 rounded-lg p-2.5">
         </div>
 
         <div class="pt-3 border-t border-slate-100 flex items-center justify-end space-x-2">
-          <button type="button" onclick="closeModal('modal-new-bill')" class="px-4 py-2 text-xs font-semibold rounded-lg text-slate-600 hover:bg-slate-100 transition">
+          <button type="button" onclick="closeModal('modal-new-bill')" class="px-4 py-2 text-xs font-semibold rounded-lg text-slate-600 hover:bg-slate-100 transition cursor-pointer">
             Cancel
           </button>
-          <button type="submit" class="px-5 py-2 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white transition shadow-sm">
-            Generate Bill & Settle
+          <button type="submit" id="btn-submit-patti" class="px-5 py-2 text-xs font-bold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white transition shadow-sm cursor-pointer">
+            Generate Patti &amp; Settle Advances
           </button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- 3. BILL RECEIPT MODAL -->
+  <!-- 2B. LINK SELECTED ADVANCES TO EXISTING PATTI MODAL -->
+  <div id="modal-link-patti" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/50 p-4 backdrop-blur-2xs">
+    <div class="bg-white rounded-2xl max-w-xl w-full max-h-[85vh] overflow-y-auto shadow-2xl border border-slate-100">
+      <div class="p-4 border-b border-slate-200 flex items-center justify-between">
+        <div>
+          <h3 class="font-bold text-sm text-slate-900">Link Selected Advances to Existing Patti</h3>
+          <p id="link-patti-subtitle" class="text-xs text-slate-500">Transfer picked advances directly into a farmer's Patti &amp; mark Paid</p>
+        </div>
+        <button type="button" onclick="closeModal('modal-link-patti')" class="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div id="link-patti-body" class="p-4 space-y-3 text-xs">
+        <!-- Populated by JS -->
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. BILL / PATTI RECEIPT MODAL -->
   <div id="modal-bill-receipt" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-4 max-h-screen overflow-y-auto backdrop-blur-2xs">
     <div class="bg-white rounded-2xl max-w-2xl w-full my-8 shadow-2xl border border-slate-100 overflow-hidden">
-      <div class="p-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between no-print">
+      <div class="p-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 no-print">
         <div class="text-xs font-bold text-slate-700 flex items-center space-x-2">
           <i data-lucide="printer" class="w-4 h-4 text-emerald-700"></i>
-          <span>Official APMC Mandi Settlement Bill Receipt</span>
+          <span>Official APMC Mandi Patti (पट्टी) Receipt</span>
         </div>
-        <div class="flex items-center space-x-2">
-          <button onclick="window.print()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white flex items-center space-x-1 shadow-xs">
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="inline-flex rounded-lg border border-slate-300 bg-white p-0.5 text-[11px] font-semibold">
+            <button type="button" id="receipt-lang-bi" onclick="setReceiptLang('bilingual')" class="px-2 py-1 rounded bg-emerald-700 text-white cursor-pointer">Eng + हिन्दी</button>
+            <button type="button" id="receipt-lang-hi" onclick="setReceiptLang('hi')" class="px-2 py-1 rounded text-slate-600 hover:bg-slate-100 cursor-pointer">हिन्दी</button>
+            <button type="button" id="receipt-lang-en" onclick="setReceiptLang('en')" class="px-2 py-1 rounded text-slate-600 hover:bg-slate-100 cursor-pointer">English</button>
+          </div>
+          <button onclick="window.print()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white flex items-center space-x-1 shadow-xs cursor-pointer">
             <i data-lucide="printer" class="w-3.5 h-3.5"></i>
-            <span>Print Receipt</span>
+            <span>Print Patti</span>
           </button>
-          <button onclick="closeModal('modal-bill-receipt')" class="text-slate-400 hover:text-slate-700 p-1 rounded-lg">
+          <button onclick="closeModal('modal-bill-receipt')" class="text-slate-400 hover:text-slate-700 p-1 rounded-lg cursor-pointer">
             <i data-lucide="x" class="w-5 h-5"></i>
           </button>
         </div>
