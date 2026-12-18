@@ -13,7 +13,10 @@
 // ==========================================
 
 const STORAGE_KEY = 'GTCO_LEDGER_DATA_V5';
-const PAISABHAI_STORAGE_KEY = 'paisabhai_ledger_store_v3';
+const PAISABHAI_STORAGE_KEY = 'paisabhai_ledger_store_v4';
+const PAISABHAI_FEED_KEY = 'paisabhai_gtco_feed_v1';
+const PAISABHAI_SYNC_CHANNEL = 'paisabhai_gtco_sync_v1';
+const PAISABHAI_FIREBASE_URL = 'https://gtco-patil-sync-default-rtdb.asia-southeast1.firebasedatabase.app/gtco_sync/gtco-patil-main/paisabhai_gtco.json';
 const STOCK_TRACKER_STORAGE_KEY = 'gtco_stock_tracker_v6';
 const GTCO_STOCK_STORAGE_KEYS = [
   'gtco_stock_tracker_v6',
@@ -222,6 +225,7 @@ function loadState() {
     state.advancePurposes = JSON.parse(JSON.stringify(DEFAULT_ADVANCE_PURPOSES));
   }
 
+  syncFromPaisabhaiLocal(true);
   updateSyncStatusBadge();
 }
 
@@ -262,7 +266,11 @@ function updateSyncStatusBadge() {
   const badge = document.getElementById('sync-status-badge');
   if (!badge) return;
 
-  const hasPaisabhai = !!localStorage.getItem(PAISABHAI_STORAGE_KEY);
+  const hasPaisabhai = !!(
+    localStorage.getItem(PAISABHAI_STORAGE_KEY) ||
+    localStorage.getItem(PAISABHAI_FEED_KEY) ||
+    localStorage.getItem('paisabhai_ledger_store_v3')
+  );
   const hasStock = GTCO_STOCK_STORAGE_KEYS.some(k => !!localStorage.getItem(k));
 
   if (hasPaisabhai && hasStock) {
@@ -905,11 +913,16 @@ function renderAdvancesLedger() {
         <td class="py-3 px-4 align-top">
           <div class="font-semibold text-sm text-slate-900">${escapeHtml(adv.farmerName)}</div>
           <div class="text-xs text-slate-500">${escapeHtml(farmer ? farmer.village : 'Neelahalli Mandi')}</div>
-          <div class="mt-1 flex flex-wrap items-center gap-1">
+          <div class="mt-1 flex flex-wrap items-center gap-1.5">
             <span class="inline-flex items-center text-[11px] font-bold border px-2 py-0.5 rounded ${getPurposeBadgeClass(adv.purpose)}">
               <span class="mr-1">${purposeIcon}</span> ${escapeHtml(adv.purpose)}
             </span>
-            ${adv.notes ? `<span class="text-xs text-slate-600 ml-1 italic font-normal">"${escapeHtml(adv.notes)}"</span>` : ''}
+            ${adv.notes
+              ? `<span class="inline-flex items-center text-xs text-slate-700 bg-amber-50/70 border border-amber-200/80 px-2 py-0.5 rounded italic" title="Reason / Note">${escapeHtml(adv.notes)}</span>`
+              : ''}
+            <button type="button" onclick="editAdvanceNote('${adv.id}')" class="text-[10px] font-semibold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer" title="Write or edit why this advance was given">
+              ${adv.notes ? '✎ Edit Note' : '+ Add Reason/Note'}
+            </button>
           </div>
           ${settledPattiBadge}
           ${deductionsHtml}
@@ -1508,14 +1521,14 @@ function handleSaveAdvance(e) {
     const sQty = document.getElementById('seed-qty').value;
     const sUnit = document.getElementById('seed-unit').value;
     const sRate = document.getElementById('seed-rate').value;
-    if (sQty && sRate) {
+    if (sQty && sRate && !customNotes.includes('Seeds Given:')) {
       const seedSpec = `Seeds Given: ${sQty} ${sUnit} ${sVar} @ ${formatINR(sRate)}/${sUnit}`;
       customNotes = customNotes ? `${seedSpec} | ${customNotes}` : seedSpec;
     }
   } else if (purpose === 'Fertilizer & Pesticide') {
     const fProd = document.getElementById('fert-product').value.trim();
     const fQty = document.getElementById('fert-qty').value;
-    if (fProd) {
+    if (fProd && !customNotes.includes('Distributed:')) {
       const fertSpec = `Distributed: ${fProd}${fQty ? ` (${fQty})` : ''}`;
       customNotes = customNotes ? `${fertSpec} | ${customNotes}` : fertSpec;
     }
@@ -1535,6 +1548,8 @@ function handleSaveAdvance(e) {
       existing.originalAmount = amount;
       existing.purpose = purpose;
       existing.notes = customNotes;
+      existing.localEdited = true;
+      existing.notesEdited = true;
       existing.year = yearVal;
       existing.unpaidBalance = Math.max(0, Math.round((amount - (Number(existing.deductedAmount) || 0)) * 100) / 100);
       if (existing.unpaidBalance === 0 && existing.originalAmount > 0) {
@@ -4568,6 +4583,325 @@ function closeTopOpenModalOnEscape() {
   return false;
 }
 
+function appendAdvanceReasonNote(reasonText) {
+  const input = document.getElementById('advance-notes');
+  if (!input || !reasonText) return;
+  const current = input.value.trim();
+  if (!current) {
+    input.value = reasonText;
+  } else if (!current.toLowerCase().includes(reasonText.toLowerCase())) {
+    input.value = `${current} — ${reasonText}`;
+  }
+  input.focus();
+}
+
+function editAdvanceNote(advanceId) {
+  const adv = state.advances.find(a => a.id === advanceId);
+  if (!adv) return;
+  const nextNote = prompt(
+    `Write reason / note for ${adv.farmerName} (${adv.advanceNumber} · ${formatINR(adv.originalAmount)}):\n(e.g. Medical help, Cultivation, Diesel, Electrical appliances)`,
+    adv.notes || ''
+  );
+  if (nextNote === null) return;
+  adv.notes = nextNote.trim();
+  adv.notesEdited = true;
+  adv.localEdited = true;
+  saveState();
+  renderActiveView();
+  showToast(`Note updated for ${adv.advanceNumber}`);
+}
+
+// ==========================================
+// PAISABHAI LIVE GTCO SYNC BRIDGE
+// ==========================================
+
+function extractGtcoFeedFromPaisabhaiStore(parsed) {
+  if (!parsed || !Array.isArray(parsed.transactions)) return null;
+  const particulars = (parsed.master && Array.isArray(parsed.master.particulars)) ? parsed.master.particulars : [];
+  const categories = (parsed.master && Array.isArray(parsed.master.categories)) ? parsed.master.categories : [];
+  const gtcoIds = new Set(
+    particulars
+      .filter(p => (p.name || '').trim().toUpperCase() === 'GTCO' || p.id === 'part_3')
+      .map(p => p.id)
+  );
+  if (gtcoIds.size === 0) gtcoIds.add('part_3');
+
+  const catMap = {};
+  categories.forEach(c => { catMap[c.id] = (c.name || '').trim(); });
+
+  const items = parsed.transactions
+    .filter(tx => gtcoIds.has(tx.particularId))
+    .map(tx => ({
+      id: tx.id,
+      date: tx.date || new Date().toISOString().split('T')[0],
+      particularId: tx.particularId,
+      particularName: 'GTCO',
+      categoryId: tx.categoryId || '',
+      categoryName: catMap[tx.categoryId] || 'GENERAL',
+      personName: (tx.personName || '').trim(),
+      amount: Number(tx.amount) || 0,
+      paymentMode: tx.paymentMode || 'Cash',
+      notes: (tx.notes || '').trim()
+    }));
+
+  return { updatedAt: Date.now(), source: 'Paisabhai', items };
+}
+
+function reconcilePaisabhaiFeedIntoState(feedItems, shouldRender = true) {
+  if (!Array.isArray(feedItems)) return false;
+
+  const activeAdvTxIds = new Set();
+  const activeExpTxIds = new Set();
+  const overheadKeywords = ['HAMALI', 'DUKAN', 'MAINTAIN', 'MAINTEN', 'RENT', 'INSHURANCE', 'INSURANCE', 'PHONE', 'SALARY', 'PATTI', 'BARDAN', 'GUTGI', 'DANA & TEMPLE', 'ELECTRICITY', 'LIGHT'];
+  const advanceKeywords = ['ADVANCE', 'FERTILIZER', 'DAP', 'MEDICINE', 'PESTICIDE', 'SEED', 'LOAN', 'MACHINE', 'KULI', 'AGRICULTURE'];
+  let changed = false;
+
+  feedItems.forEach(item => {
+    if (!item || !item.id) return;
+    const catUpper = (item.categoryName || '').toUpperCase();
+    const person = (item.personName || '').trim();
+    const hasPerson = Boolean(person && person !== '-' && person.toUpperCase() !== 'N/A');
+    const isOverhead = overheadKeywords.some(kw => catUpper.includes(kw));
+    const isAdvance = advanceKeywords.some(kw => catUpper.includes(kw)) || (hasPerson && !isOverhead);
+    const txDate = item.date || new Date().toISOString().split('T')[0];
+    const txYear = txDate.split('-')[0] || String(new Date().getFullYear());
+    const amt = Number(item.amount) || 0;
+    const noteText = item.notes && item.notes !== '-'
+      ? `${item.notes} (${item.categoryName || 'GTCO'} · ${item.paymentMode || 'Cash'})`
+      : `${item.categoryName || 'GTCO'} via ${item.paymentMode || 'Cash'}`;
+
+    if (isAdvance && hasPerson) {
+      activeAdvTxIds.add(item.id);
+      let farmer = state.farmers.find(f => (f.name || '').trim().toLowerCase() === person.toLowerCase());
+      if (!farmer) {
+        farmer = {
+          id: 'FARMER-PB-' + Math.abs(person.split('').reduce((acc, ch) => (acc << 5) - acc + ch.charCodeAt(0), 0)),
+          name: person,
+          phone: '',
+          village: 'Neelahalli Mandi',
+          notes: 'Synced from Paisabhai GTCO',
+          createdAt: new Date().toISOString()
+        };
+        state.farmers.push(farmer);
+        changed = true;
+      }
+
+      const purpose = (catUpper.includes('FERTILIZER') || catUpper.includes('DAP') || catUpper.includes('MEDICINE') || catUpper.includes('PESTICIDE'))
+        ? 'Fertilizer & Pesticide'
+        : catUpper.includes('SEED')
+          ? 'Seeds'
+          : (catUpper.includes('MACHINE') || catUpper.includes('KULI'))
+            ? 'Harvesting'
+            : catUpper.includes('LOAN')
+              ? 'Loan Advance'
+              : 'Cultivation';
+
+      const existingAdv = state.advances.find(a => a.paisabhaiTxId === item.id || a.id === `ADV-PB-${item.id}`);
+      if (!existingAdv) {
+        state.advances.push({
+          id: `ADV-PB-${item.id}`,
+          advanceNumber: `PB-${String(item.id).replace(/^tx_hist_|^tx_/, '')}`,
+          farmerId: farmer.id,
+          farmerName: farmer.name,
+          date: txDate,
+          year: txYear,
+          originalAmount: amt,
+          deductedAmount: 0,
+          unpaidBalance: amt,
+          purpose: purpose,
+          notes: noteText,
+          sourceSheet: 'Paisabhai',
+          status: 'UNPAID',
+          deductionHistory: [],
+          paisabhaiTxId: item.id
+        });
+        changed = true;
+      } else if (!existingAdv.localEdited) {
+        const deducted = Number(existingAdv.deductedAmount) || 0;
+        const nextUnpaid = Math.max(0, Math.round((amt - deducted) * 100) / 100);
+        const nextStatus = nextUnpaid === 0 && amt > 0 ? 'PAID' : (deducted > 0 ? 'PARTIALLY PAID' : 'UNPAID');
+        const nextNote = existingAdv.notesEdited ? existingAdv.notes : noteText;
+        if (
+          existingAdv.originalAmount !== amt ||
+          existingAdv.date !== txDate ||
+          existingAdv.farmerName !== farmer.name ||
+          existingAdv.notes !== nextNote ||
+          existingAdv.status !== nextStatus
+        ) {
+          existingAdv.farmerId = farmer.id;
+          existingAdv.farmerName = farmer.name;
+          existingAdv.date = txDate;
+          existingAdv.year = txYear;
+          existingAdv.originalAmount = amt;
+          existingAdv.unpaidBalance = nextUnpaid;
+          existingAdv.status = nextStatus;
+          existingAdv.notes = nextNote;
+          changed = true;
+        }
+      }
+    } else {
+      activeExpTxIds.add(item.id);
+      const expId = `EXP-PB-${item.id}`;
+      const party = hasPerson ? person : 'GTCO Mandi Expense';
+      const cat = item.categoryName || 'Mandi Expenses';
+      const existingExp = state.expenses.find(ex => ex.paisabhaiTxId === item.id || ex.id === expId);
+      if (!existingExp) {
+        state.expenses.push({
+          id: expId,
+          date: txDate,
+          year: txYear,
+          category: cat,
+          partyName: party,
+          amount: amt,
+          notes: noteText,
+          sourceSheet: 'Paisabhai',
+          paisabhaiTxId: item.id
+        });
+        changed = true;
+      } else if (
+        existingExp.date !== txDate ||
+        existingExp.category !== cat ||
+        existingExp.partyName !== party ||
+        existingExp.amount !== amt ||
+        existingExp.notes !== noteText
+      ) {
+        existingExp.date = txDate;
+        existingExp.year = txYear;
+        existingExp.category = cat;
+        existingExp.partyName = party;
+        existingExp.amount = amt;
+        existingExp.notes = noteText;
+        changed = true;
+      }
+    }
+  });
+
+  const beforeAdvLen = state.advances.length;
+  state.advances = state.advances.filter(a => {
+    if (!a.paisabhaiTxId) return true;
+    if (activeAdvTxIds.has(a.paisabhaiTxId)) return true;
+    return (Number(a.deductedAmount) || 0) > 0 || a.status === 'PAID';
+  });
+  if (state.advances.length !== beforeAdvLen) changed = true;
+
+  const beforeExpLen = state.expenses.length;
+  state.expenses = state.expenses.filter(ex => !ex.paisabhaiTxId || activeExpTxIds.has(ex.paisabhaiTxId));
+  if (state.expenses.length !== beforeExpLen) changed = true;
+
+  if (changed) {
+    saveState();
+    updateSyncStatusBadge();
+    if (shouldRender) {
+      renderActiveView();
+    }
+  }
+  return changed;
+}
+
+function syncFromPaisabhaiLocal(silent = true) {
+  try {
+    let feed = null;
+    const rawFeed = localStorage.getItem(PAISABHAI_FEED_KEY);
+    if (rawFeed) {
+      const parsedFeed = JSON.parse(rawFeed);
+      if (parsedFeed && Array.isArray(parsedFeed.items)) {
+        feed = parsedFeed;
+      }
+    }
+    if (!feed) {
+      const rawStore = localStorage.getItem(PAISABHAI_STORAGE_KEY) || localStorage.getItem('paisabhai_ledger_store_v3');
+      if (rawStore) {
+        feed = extractGtcoFeedFromPaisabhaiStore(JSON.parse(rawStore));
+      }
+    }
+    if (feed && Array.isArray(feed.items)) {
+      const changed = reconcilePaisabhaiFeedIntoState(feed.items, !silent);
+      if (changed && !silent) {
+        showToast('Synced latest GTCO entries from Paisabhai.');
+      }
+      return changed;
+    }
+  } catch (e) {
+    console.warn('Paisabhai local sync error:', e);
+  }
+  return false;
+}
+
+async function syncFromPaisabhaiCloud(silent = true) {
+  if (typeof fetch !== 'function') return false;
+  if (typeof window === 'undefined' || !/^https?:/i.test(window.location.protocol) || /^(localhost|127\.0\.0\.1)$/i.test(window.location.hostname || '')) {
+    return false;
+  }
+  try {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 5000) : null;
+    const resp = await fetch(PAISABHAI_FIREBASE_URL, controller ? { signal: controller.signal } : {});
+    if (timer) clearTimeout(timer);
+    if (!resp.ok) return false;
+    const remoteFeed = await resp.json();
+    if (remoteFeed && Array.isArray(remoteFeed.items)) {
+      try {
+        const localFeedRaw = localStorage.getItem(PAISABHAI_FEED_KEY);
+        const localUpdatedAt = localFeedRaw ? (Number(JSON.parse(localFeedRaw).updatedAt) || 0) : 0;
+        if (!localFeedRaw || (Number(remoteFeed.updatedAt) || 0) >= localUpdatedAt) {
+          localStorage.setItem(PAISABHAI_FEED_KEY, JSON.stringify(remoteFeed));
+        }
+      } catch (e) { /* ignore */ }
+      const changed = reconcilePaisabhaiFeedIntoState(remoteFeed.items, true);
+      updateSyncStatusBadge();
+      if (changed && !silent) {
+        showToast('Live GTCO entries synced from Paisabhai Cloud.');
+      }
+      return changed;
+    }
+  } catch (e) { /* ignore network errors */ }
+  return false;
+}
+
+function initPaisabhaiLiveBridge() {
+  try {
+    if (typeof BroadcastChannel !== 'undefined') {
+      const ch = new BroadcastChannel(PAISABHAI_SYNC_CHANNEL);
+      ch.onmessage = (event) => {
+        const msg = event && event.data;
+        if (msg && msg.type === 'PAISABHAI_GTCO_SYNC' && msg.payload && Array.isArray(msg.payload.items)) {
+          const changed = reconcilePaisabhaiFeedIntoState(msg.payload.items, true);
+          if (changed) showToast('Live GTCO entry synced from Paisabhai!');
+        }
+      };
+    }
+  } catch (e) { /* ignore */ }
+
+  window.addEventListener('storage', (e) => {
+    if (e.key === PAISABHAI_FEED_KEY || e.key === PAISABHAI_STORAGE_KEY || e.key === 'paisabhai_ledger_store_v3') {
+      const changed = syncFromPaisabhaiLocal(false);
+      if (changed) renderActiveView();
+    } else if (e.key === STORAGE_KEY && e.newValue) {
+      loadState();
+      renderActiveView();
+    }
+  });
+
+  window.addEventListener('focus', () => {
+    syncFromPaisabhaiLocal(true);
+    syncFromPaisabhaiCloud(true);
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      syncFromPaisabhaiLocal(true);
+      syncFromPaisabhaiCloud(true);
+    }
+  });
+
+  syncFromPaisabhaiCloud(true);
+  setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      syncFromPaisabhaiCloud(true);
+    }
+  }, 15000);
+}
+
 // ==========================================
 // INITIALIZATION & EVENT LISTENERS
 // ==========================================
@@ -4579,6 +4913,7 @@ document.addEventListener('DOMContentLoaded', () => {
   populateExpenseCategoryDropdowns();
   populateGtcoLotDatalist();
   initGtcoStockBridge();
+  initPaisabhaiLiveBridge();
   setTab('dashboard');
 
   document.addEventListener('keydown', (e) => {
