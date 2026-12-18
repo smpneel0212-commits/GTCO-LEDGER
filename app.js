@@ -3145,19 +3145,33 @@ function viewFarmerStatement(farmerId) {
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
-              ${advances.map(a => `
+              ${advances.map(a => {
+                const billRef = a.settledBillNo || ((Array.isArray(a.deductionHistory) && a.deductionHistory.length > 0) ? a.deductionHistory[a.deductionHistory.length - 1].billNumber : '');
+                const methodLabel = a.settlementMethod === 'cash'
+                  ? 'Cash Returned'
+                  : (billRef && billRef !== 'Direct Manual Entry' && billRef !== 'Cash Return' ? `Patti: ${billRef}` : '');
+                return `
                 <tr>
-                  <td class="py-1.5 px-2 font-mono font-semibold">${a.advanceNumber}</td>
-                  <td class="py-1.5 px-2 text-slate-500">${formatDate(a.date)}</td>
-                  <td class="py-1.5 px-2 text-slate-700">${a.purpose}</td>
-                  <td class="py-1.5 px-2 font-mono text-right font-medium">${formatINR(a.originalAmount)}</td>
-                  <td class="py-1.5 px-2 font-mono text-right text-emerald-700">${formatINR(a.deductedAmount)}</td>
-                  <td class="py-1.5 px-2 font-mono text-right font-bold text-amber-800">${formatINR(a.unpaidBalance)}</td>
-                  <td class="py-1.5 px-2 text-center">
-                    <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${getStatusBadgeClass(a.status)}">${a.status}</span>
+                  <td class="py-1.5 px-2 font-mono font-semibold align-top">${a.advanceNumber}</td>
+                  <td class="py-1.5 px-2 text-slate-500 whitespace-nowrap align-top">${formatDate(a.date)}</td>
+                  <td class="py-1.5 px-2 text-slate-700 align-top">
+                    <div class="font-medium">${escapeHtml(a.purpose)}</div>
+                    ${a.notes ? `<div class="text-[10px] text-slate-500 italic">${escapeHtml(a.notes)}</div>` : ''}
+                  </td>
+                  <td class="py-1.5 px-2 font-mono text-right font-medium align-top">${formatINR(a.originalAmount)}</td>
+                  <td class="py-1.5 px-2 font-mono text-right text-emerald-700 align-top">${formatINR(a.deductedAmount)}</td>
+                  <td class="py-1.5 px-2 font-mono text-right font-bold text-amber-800 align-top">${formatINR(a.unpaidBalance)}</td>
+                  <td class="py-1.5 px-2 text-center align-top">
+                    <div class="flex flex-col items-center space-y-1">
+                      <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${getStatusBadgeClass(a.status)}">${a.status}</span>
+                      ${methodLabel ? `<span class="text-[10px] font-mono text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">${escapeHtml(methodLabel)}</span>` : ''}
+                      <button type="button" onclick="openStatementSettleAdvanceModal('${a.id}')" class="no-print text-[10px] font-bold px-2 py-0.5 rounded border transition cursor-pointer ${a.status === 'PAID' ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300' : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700 shadow-2xs'}">
+                        ${a.status === 'PAID' ? '✎ Edit Bill / Paid' : '✓ Mark Paid'}
+                      </button>
+                    </div>
                   </td>
                 </tr>
-              `).join('')}
+              `; }).join('')}
             </tbody>
           </table>
         </div>
@@ -3230,6 +3244,168 @@ function viewFarmerStatement(farmerId) {
   `;
 
   openModal('modal-farmer-statement');
+}
+
+function openStatementSettleAdvanceModal(advanceId) {
+  const adv = state.advances.find(a => a.id === advanceId);
+  if (!adv) return;
+
+  const idInput = document.getElementById('settle-adv-id');
+  const farmerEl = document.getElementById('settle-adv-farmer');
+  const metaEl = document.getElementById('settle-adv-meta');
+  const origEl = document.getElementById('settle-adv-orig');
+  const amtInput = document.getElementById('settle-adv-amount');
+  const dateInput = document.getElementById('settle-adv-date');
+  const billNoInput = document.getElementById('settle-adv-bill-no');
+  const noteInput = document.getElementById('settle-adv-note');
+  const billsWrap = document.getElementById('settle-adv-existing-bills-wrap');
+  const billSelect = document.getElementById('settle-adv-bill-select');
+  const resetBtn = document.getElementById('settle-adv-reset-btn');
+
+  if (idInput) idInput.value = adv.id;
+  if (farmerEl) farmerEl.textContent = adv.farmerName || 'Farmer';
+  if (metaEl) metaEl.textContent = `${adv.advanceNumber} • ${formatDate(adv.date)} • ${adv.purpose || ''}`;
+  if (origEl) origEl.textContent = formatINR(adv.originalAmount);
+
+  const method = adv.settlementMethod === 'cash' ? 'cash' : 'patti';
+  document.querySelectorAll('input[name="settle-adv-method"]').forEach(r => {
+    r.checked = (r.value === method);
+  });
+
+  const existingBillRef = adv.settledBillNo ||
+    ((Array.isArray(adv.deductionHistory) && adv.deductionHistory.length > 0)
+      ? adv.deductionHistory[adv.deductionHistory.length - 1].billNumber
+      : '');
+  if (billNoInput) {
+    billNoInput.value = (existingBillRef && existingBillRef !== 'Direct Manual Entry' && existingBillRef !== 'Cash Return')
+      ? existingBillRef
+      : '';
+  }
+
+  // Populate farmer's existing Patti/Bills for quick pick
+  const farmerBills = state.bills
+    .filter(b => b.farmerId === adv.farmerId)
+    .sort((a, b) => new Date(b.date) - new Date(a.date));
+  if (billsWrap && billSelect) {
+    if (farmerBills.length > 0) {
+      billsWrap.classList.remove('hidden');
+      billSelect.innerHTML = `<option value="">-- Pick existing Patti / Bill or type below --</option>` +
+        farmerBills.map(b => `<option value="${escapeHtml(b.billNumber)}" ${b.billNumber === existingBillRef ? 'selected' : ''}>${escapeHtml(b.billNumber)} (${formatDate(b.date)} · ${escapeHtml(b.commodity || '')} · ${formatINR(b.grossAmount)})</option>`).join('');
+    } else {
+      billsWrap.classList.add('hidden');
+      billSelect.innerHTML = `<option value="">-- Enter Patti / Bill # below --</option>`;
+    }
+  }
+
+  if (amtInput) {
+    amtInput.value = (Number(adv.deductedAmount) > 0) ? adv.deductedAmount : adv.originalAmount;
+  }
+  if (dateInput) {
+    dateInput.value = new Date().toISOString().split('T')[0];
+  }
+  if (noteInput) {
+    noteInput.value = adv.settlementNote || '';
+  }
+  if (resetBtn) {
+    resetBtn.classList.toggle('hidden', !(Number(adv.deductedAmount) > 0 || adv.status === 'PAID'));
+  }
+
+  onStatementSettleMethodChange();
+  openModal('modal-settle-advance-statement');
+}
+
+function onStatementSettleMethodChange() {
+  const selected = document.querySelector('input[name="settle-adv-method"]:checked');
+  const method = selected ? selected.value : 'patti';
+  const pattiGroup = document.getElementById('settle-adv-patti-group');
+  const billNoInput = document.getElementById('settle-adv-bill-no');
+  if (pattiGroup) pattiGroup.classList.toggle('hidden', method !== 'patti');
+  if (billNoInput) billNoInput.required = (method === 'patti');
+}
+
+function onStatementBillPick(billNo) {
+  const billNoInput = document.getElementById('settle-adv-bill-no');
+  if (billNoInput && billNo) {
+    billNoInput.value = billNo;
+  }
+}
+
+function handleStatementSettleAdvance(e) {
+  e.preventDefault();
+  const advId = document.getElementById('settle-adv-id')?.value;
+  const adv = state.advances.find(a => a.id === advId);
+  if (!adv) return;
+
+  const selected = document.querySelector('input[name="settle-adv-method"]:checked');
+  const method = selected ? selected.value : 'patti';
+  const billNo = (document.getElementById('settle-adv-bill-no')?.value || '').trim();
+  const paidAmtRaw = parseFloat(document.getElementById('settle-adv-amount')?.value);
+  const settleDate = document.getElementById('settle-adv-date')?.value || new Date().toISOString().split('T')[0];
+  const settleNote = (document.getElementById('settle-adv-note')?.value || '').trim();
+
+  if (method === 'patti' && !billNo) {
+    alert('Please enter or select the Patti / Bill Number.');
+    return;
+  }
+  const orig = Number(adv.originalAmount) || 0;
+  const paidAmt = isNaN(paidAmtRaw) ? orig : Math.max(0, Math.min(orig, paidAmtRaw));
+
+  adv.deductedAmount = paidAmt;
+  adv.unpaidBalance = Math.max(0, Math.round((orig - paidAmt) * 100) / 100);
+  adv.status = adv.unpaidBalance === 0 && orig > 0 ? 'PAID' : (paidAmt > 0 ? 'PARTIALLY PAID' : 'UNPAID');
+  adv.settlementMethod = method;
+  adv.settledBillNo = method === 'patti' ? billNo : 'Cash Return';
+  adv.settlementNote = settleNote;
+  adv.localEdited = true;
+
+  if (!Array.isArray(adv.deductionHistory)) adv.deductionHistory = [];
+  const labelRef = method === 'patti' ? billNo : 'Cash Return';
+  const existingHist = adv.deductionHistory.find(h => h.manualStatementEntry);
+  if (existingHist) {
+    existingHist.billNumber = labelRef;
+    existingHist.date = settleDate;
+    existingHist.amount = paidAmt;
+    existingHist.method = method;
+  } else {
+    adv.deductionHistory.push({
+      billNumber: labelRef,
+      date: settleDate,
+      amount: paidAmt,
+      method: method,
+      manualStatementEntry: true
+    });
+  }
+
+  saveState();
+  closeModal('modal-settle-advance-statement');
+  viewFarmerStatement(adv.farmerId);
+  renderActiveView();
+  showToast(method === 'patti'
+    ? `Advance ${adv.advanceNumber} marked ${adv.status} (Patti/Bill: ${billNo})`
+    : `Advance ${adv.advanceNumber} marked ${adv.status} (Cash Returned)`);
+}
+
+function resetAdvanceToUnpaidFromStatement() {
+  const advId = document.getElementById('settle-adv-id')?.value;
+  const adv = state.advances.find(a => a.id === advId);
+  if (!adv) return;
+
+  adv.deductedAmount = 0;
+  adv.unpaidBalance = Number(adv.originalAmount) || 0;
+  adv.status = 'UNPAID';
+  delete adv.settlementMethod;
+  delete adv.settledBillNo;
+  delete adv.settlementNote;
+  if (Array.isArray(adv.deductionHistory)) {
+    adv.deductionHistory = adv.deductionHistory.filter(h => !h.manualStatementEntry);
+  }
+  adv.localEdited = true;
+
+  saveState();
+  closeModal('modal-settle-advance-statement');
+  viewFarmerStatement(adv.farmerId);
+  renderActiveView();
+  showToast(`Advance ${adv.advanceNumber} reset to UNPAID.`);
 }
 
 // ==========================================
@@ -4565,6 +4741,7 @@ function initGtcoStockBridge() {
 
 function closeTopOpenModalOnEscape() {
   const modalOrder = [
+    'modal-settle-advance-statement',
     'modal-gtco-lot-picker',
     'modal-bill-receipt',
     'modal-farmer-statement',
