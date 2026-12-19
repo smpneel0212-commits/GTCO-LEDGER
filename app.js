@@ -225,7 +225,11 @@ function loadState() {
     state.advancePurposes = JSON.parse(JSON.stringify(DEFAULT_ADVANCE_PURPOSES));
   }
 
-  syncFromPaisabhaiLocal(true);
+  const purgedLegacy = purgeLegacyExcelAndDuplicates();
+  const syncedPaisabhai = syncFromPaisabhaiLocal(true);
+  if (purgedLegacy && !syncedPaisabhai) {
+    saveState();
+  }
   updateSyncStatusBadge();
 }
 
@@ -247,15 +251,16 @@ function saveState() {
 }
 
 function resetToMasterData() {
-  if (confirm('Are you sure you want to reload all original records from the uploaded Excel file? Any manual changes made in this session will be restored to the clean dataset.')) {
+  if (confirm('Are you sure you want to reset to clean Paisabhai GTCO synced data? Any old Excel entries will stay removed.')) {
     if (typeof GTCO_MASTER_DATA !== 'undefined') {
       state.farmers = JSON.parse(JSON.stringify(GTCO_MASTER_DATA.farmers || []));
-      state.advances = JSON.parse(JSON.stringify(GTCO_MASTER_DATA.advances || []));
-      state.bills = JSON.parse(JSON.stringify(GTCO_MASTER_DATA.bills || []));
-      state.expenses = JSON.parse(JSON.stringify(GTCO_MASTER_DATA.expenses || []));
+      state.advances = [];
+      state.bills = [];
+      state.expenses = [];
+      syncFromPaisabhaiLocal(true);
       saveState();
       renderActiveView();
-      showToast(`Master file restored: ${state.farmers.length} farmers, ${state.advances.length} advances, ${state.bills.length} bills loaded!`);
+      showToast(`Reset complete: ${state.farmers.length} farmers, ${state.advances.length} advances, ${state.expenses.length} expenses loaded from Paisabhai GTCO!`);
     } else {
       alert('Master data not available.');
     }
@@ -4824,6 +4829,56 @@ function extractGtcoFeedFromPaisabhaiStore(parsed) {
   return { updatedAt: Date.now(), source: 'Paisabhai', items };
 }
 
+function isLegacyExcelRecord(rec) {
+  if (!rec || typeof rec !== 'object') return false;
+  if (rec.sourceSheet === '2026 Ledger') return true;
+  const id = String(rec.id || '');
+  if (/^(ADV|BILL|EXP)-26-/i.test(id)) return true;
+  const text = `${rec.notes || ''} ${rec.description || ''}`;
+  return /\[2026 Ledger Row/i.test(text);
+}
+
+function dedupeByPaisabhaiTxId(list) {
+  const seen = new Map();
+  const out = [];
+  list.forEach(item => {
+    if (!item || !item.paisabhaiTxId) {
+      out.push(item);
+      return;
+    }
+    const key = String(item.paisabhaiTxId);
+    if (!seen.has(key)) {
+      seen.set(key, out.length);
+      out.push(item);
+    } else {
+      const idx = seen.get(key);
+      const prev = out[idx];
+      const prevScore = (prev.localEdited ? 4 : 0) + (prev.notesEdited ? 2 : 0) + ((Number(prev.deductedAmount) || 0) > 0 ? 1 : 0);
+      const currScore = (item.localEdited ? 4 : 0) + (item.notesEdited ? 2 : 0) + ((Number(item.deductedAmount) || 0) > 0 ? 1 : 0);
+      if (currScore > prevScore) {
+        out[idx] = item;
+      }
+    }
+  });
+  return out;
+}
+
+function purgeLegacyExcelAndDuplicates() {
+  const advBefore = state.advances.length;
+  const billBefore = state.bills.length;
+  const expBefore = state.expenses.length;
+
+  state.advances = dedupeByPaisabhaiTxId(state.advances.filter(a => !isLegacyExcelRecord(a)));
+  state.bills = state.bills.filter(b => !isLegacyExcelRecord(b));
+  state.expenses = dedupeByPaisabhaiTxId(state.expenses.filter(ex => !isLegacyExcelRecord(ex)));
+
+  return (
+    state.advances.length !== advBefore ||
+    state.bills.length !== billBefore ||
+    state.expenses.length !== expBefore
+  );
+}
+
 function reconcilePaisabhaiFeedIntoState(feedItems, shouldRender = true) {
   if (!Array.isArray(feedItems)) return false;
 
@@ -4831,7 +4886,7 @@ function reconcilePaisabhaiFeedIntoState(feedItems, shouldRender = true) {
   const activeExpTxIds = new Set();
   const overheadKeywords = ['HAMALI', 'DUKAN', 'MAINTAIN', 'MAINTEN', 'RENT', 'INSHURANCE', 'INSURANCE', 'PHONE', 'SALARY', 'PATTI', 'BARDAN', 'GUTGI', 'DANA & TEMPLE', 'ELECTRICITY', 'LIGHT'];
   const advanceKeywords = ['ADVANCE', 'FERTILIZER', 'DAP', 'MEDICINE', 'PESTICIDE', 'SEED', 'LOAN', 'MACHINE', 'KULI', 'AGRICULTURE'];
-  let changed = false;
+  let changed = purgeLegacyExcelAndDuplicates();
 
   feedItems.forEach(item => {
     if (!item || !item.id) return;
