@@ -1487,14 +1487,21 @@
   </div>
 
   <!-- 4. FARMER STATEMENT MODAL -->
-  <div id="modal-farmer-statement" onclick="if(event.target === this) closeModal('modal-farmer-statement')" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-2 sm:p-4 backdrop-blur-2xs">
-    <div class="bg-white rounded-2xl w-[96vw] max-w-7xl h-[94vh] max-h-[94vh] flex flex-col shadow-2xl border border-slate-100 overflow-hidden">
-      <div class="p-3.5 sm:p-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 shrink-0 no-print">
-        <div class="text-xs font-bold text-slate-700 flex items-center space-x-2">
+  <div id="modal-farmer-statement" onclick="if(event.target === this) closeModal('modal-farmer-statement')" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-1 sm:p-2 backdrop-blur-2xs">
+    <div class="bg-white rounded-2xl w-[98vw] max-w-none h-[96vh] max-h-[96vh] flex flex-col shadow-2xl border border-slate-100 overflow-hidden">
+      <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0 no-print">
+        <div class="text-xs sm:text-sm font-bold text-slate-700 flex items-center space-x-2">
           <i data-lucide="file-text" class="w-4 h-4 text-emerald-700"></i>
           <span>Complete Farmer Account Ledger Statement</span>
         </div>
-        <div class="flex items-center space-x-2">
+        <div class="flex flex-wrap items-center gap-3 ml-auto">
+          <div class="flex items-center space-x-2 bg-white border border-slate-300 rounded-lg px-2.5 py-1 shadow-2xs" title="Adjust statement text & transaction size">
+            <span class="text-[11px] font-bold text-slate-600 uppercase tracking-wide">Zoom</span>
+            <button type="button" onclick="stepFarmerStatementZoom(-10)" class="w-5 h-5 flex items-center justify-center rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer" title="Zoom Out">-</button>
+            <input type="range" id="statement-zoom-slider" min="80" max="160" step="5" value="100" oninput="setFarmerStatementZoom(this.value)" class="w-24 sm:w-32 accent-emerald-700 cursor-pointer">
+            <button type="button" onclick="stepFarmerStatementZoom(10)" class="w-5 h-5 flex items-center justify-center rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs cursor-pointer" title="Zoom In">+</button>
+            <span id="statement-zoom-label" class="font-mono text-xs font-bold text-emerald-800 w-10 text-right">100%</span>
+          </div>
           <button type="button" onclick="window.print()" class="px-3 py-1.5 text-xs font-semibold rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white flex items-center space-x-1 shadow-xs cursor-pointer">
             <i data-lucide="printer" class="w-3.5 h-3.5"></i>
             <span>Print Statement</span>
@@ -1505,7 +1512,7 @@
           </button>
         </div>
       </div>
-      <div id="farmer-statement-content" class="p-4 sm:p-6 overflow-y-auto flex-1">
+      <div id="farmer-statement-content" class="p-2 sm:p-4 overflow-y-auto flex-1">
         <!-- Populated by JS -->
       </div>
       <div class="p-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2 shrink-0 no-print">

@@ -3076,13 +3076,40 @@ function viewBillReceipt(billId) {
   openModal('modal-bill-receipt');
 }
 
+const STATEMENT_ZOOM_KEY = 'gtco_statement_zoom_v1';
 let activeStatementFarmerId = null;
+
+function getFarmerStatementZoom() {
+  try {
+    const saved = parseInt(localStorage.getItem(STATEMENT_ZOOM_KEY), 10);
+    if (!isNaN(saved) && saved >= 80 && saved <= 160) return saved;
+  } catch (e) { /* ignore */ }
+  return 100;
+}
+
+function setFarmerStatementZoom(val) {
+  const num = Math.max(80, Math.min(160, parseInt(val, 10) || 100));
+  try {
+    localStorage.setItem(STATEMENT_ZOOM_KEY, String(num));
+  } catch (e) { /* ignore */ }
+  const slider = document.getElementById('statement-zoom-slider');
+  const label = document.getElementById('statement-zoom-label');
+  const target = document.getElementById('farmer-statement-zoom-wrap');
+  if (slider) slider.value = String(num);
+  if (label) label.textContent = `${num}%`;
+  if (target) target.style.zoom = String(num / 100);
+}
+
+function stepFarmerStatementZoom(delta) {
+  setFarmerStatementZoom(getFarmerStatementZoom() + delta);
+}
 
 function viewFarmerStatement(farmerId) {
   const farmer = getFarmerById(farmerId);
   if (!farmer) return;
   activeStatementFarmerId = farmer.id;
 
+  const zoomPct = getFarmerStatementZoom();
   const metrics = getFarmerMetrics(farmer.id);
   const advances = state.advances.filter(a => a.farmerId === farmer.id).sort((a, b) => new Date(b.date) - new Date(a.date));
   const bills = state.bills.filter(b => b.farmerId === farmer.id).sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -3092,21 +3119,21 @@ function viewFarmerStatement(farmerId) {
   container.scrollTop = 0;
 
   container.innerHTML = `
-    <div class="print-area bg-white p-4 sm:p-6 w-full border border-slate-200 rounded-xl shadow-sm text-slate-800 space-y-5">
+    <div id="farmer-statement-zoom-wrap" style="zoom: ${zoomPct / 100};" class="print-area bg-white p-3 sm:p-5 w-full border border-slate-200 rounded-xl shadow-sm text-slate-800 space-y-5">
       <!-- Compact Farmer-First Header -->
-      <div class="flex flex-wrap items-start justify-between gap-4 pb-4 border-b-2 border-emerald-700">
+      <div class="flex flex-wrap items-center justify-between gap-4 pb-3 border-b-2 border-emerald-700">
         <div>
           <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Farmer Activity &amp; Ledger Statement</div>
-          <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900 mt-0.5">${escapeHtml(farmer.name)}</h2>
-          <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600 mt-1">
-            <span>Village: <strong class="text-slate-800">${escapeHtml(farmer.village || 'Neelahalli Mandi')}</strong></span>
-            <span>Pending Advances: <strong class="font-mono text-amber-700">${metrics.unpaidAdvancesCount}</strong></span>
-            <span>Bills Settled: <strong class="font-mono text-slate-800">${metrics.billsCount}</strong></span>
+          <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1 mt-0.5">
+            <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900">${escapeHtml(farmer.name)}</h2>
+            <span class="text-sm text-slate-600">Village: <strong class="text-slate-800">${escapeHtml(farmer.village || 'Neelahalli Mandi')}</strong></span>
+            <span class="text-sm text-slate-600">Pending: <strong class="font-mono text-amber-700">${metrics.unpaidAdvancesCount}</strong></span>
+            <span class="text-sm text-slate-600">Bills: <strong class="font-mono text-slate-800">${metrics.billsCount}</strong></span>
           </div>
         </div>
         <div class="text-right text-xs text-slate-500">
           <div class="font-semibold text-slate-700">M/S. M.C. Patil Traders (GTCO)</div>
-          <div>APMC Mandi Yard • Statement: ${new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</div>
+          <div>Statement: ${new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</div>
         </div>
       </div>
 
@@ -3130,24 +3157,24 @@ function viewFarmerStatement(farmerId) {
         </div>
       </div>
 
-      <!-- Farmer Activities & Advances Table (Primary Focus, Full Width & Height) -->
+      <!-- Farmer Activities & Advances Table (Primary Wide Focus) -->
       <div>
-        <h4 class="text-sm font-bold text-slate-800 uppercase tracking-wider mb-2.5 flex items-center justify-between">
-          <span>Farmer Activities &amp; Advances (Cash, Seeds, Fertilizer &amp; Supplies)</span>
-          <span class="text-xs text-slate-500 font-semibold">${advances.length} activity record(s)</span>
+        <h4 class="text-sm sm:text-base font-extrabold text-slate-900 uppercase tracking-wider mb-2.5 flex items-center justify-between">
+          <span>Farmer Transactions &amp; Advances (Cash, Seeds, Fertilizer &amp; Supplies)</span>
+          <span class="text-xs sm:text-sm text-slate-600 font-semibold">${advances.length} transaction(s)</span>
         </h4>
         ${advances.length > 0 ? `
-        <div class="overflow-x-auto border border-slate-200 rounded-lg">
-          <table class="w-full text-sm">
-            <thead class="bg-slate-100 text-slate-700 text-xs uppercase">
+        <div class="overflow-x-auto border border-slate-300 rounded-xl shadow-2xs">
+          <table class="w-full text-[15px] leading-snug">
+            <thead class="bg-slate-100 text-slate-800 text-xs sm:text-[13px] uppercase border-b border-slate-300">
               <tr>
-                <th class="py-2.5 px-3.5 text-left whitespace-nowrap">Date</th>
-                <th class="py-2.5 px-3.5 text-left whitespace-nowrap">Ref #</th>
-                <th class="py-2.5 px-3.5 text-left">Purpose, Activity &amp; Notes</th>
-                <th class="py-2.5 px-3.5 text-right whitespace-nowrap">Original</th>
-                <th class="py-2.5 px-3.5 text-right whitespace-nowrap">Paid / Deducted</th>
-                <th class="py-2.5 px-3.5 text-right whitespace-nowrap">Balance</th>
-                <th class="py-2.5 px-3.5 text-center whitespace-nowrap">Status &amp; Action</th>
+                <th class="py-3 px-4 text-left whitespace-nowrap">Date</th>
+                <th class="py-3 px-4 text-left whitespace-nowrap">Ref # / Source</th>
+                <th class="py-3 px-4 text-left min-w-[340px]">Purpose, Activity &amp; Notes</th>
+                <th class="py-3 px-4 text-right whitespace-nowrap">Original</th>
+                <th class="py-3 px-4 text-right whitespace-nowrap">Paid / Deducted</th>
+                <th class="py-3 px-4 text-right whitespace-nowrap">Balance</th>
+                <th class="py-3 px-4 text-center whitespace-nowrap">Status &amp; Edit</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-200">
@@ -3159,24 +3186,24 @@ function viewFarmerStatement(farmerId) {
                     ? (billRef || 'Marked Paid in Paisabhai')
                     : (billRef && billRef !== 'Direct Manual Entry' && billRef !== 'Cash Return' ? `Patti: ${billRef}` : '');
                 return `
-                <tr class="hover:bg-slate-50/80 transition-colors">
-                  <td class="py-3 px-3.5 text-slate-700 font-medium whitespace-nowrap align-top">${formatDate(a.date)}</td>
-                  <td class="py-3 px-3.5 font-mono text-xs font-semibold text-slate-600 whitespace-nowrap align-top">
+                <tr class="even:bg-slate-50/60 hover:bg-emerald-50/30 transition-colors">
+                  <td class="py-3.5 px-4 text-slate-800 font-semibold whitespace-nowrap align-top">${formatDate(a.date)}</td>
+                  <td class="py-3.5 px-4 font-mono text-xs sm:text-sm font-semibold text-slate-700 whitespace-nowrap align-top">
                     <div>${escapeHtml(a.advanceNumber)}</div>
-                    ${a.sourceSheet ? `<span class="inline-block mt-0.5 text-[10px] px-1.5 py-0.2 bg-slate-100 text-slate-500 rounded">${escapeHtml(a.sourceSheet)}</span>` : ''}
+                    ${a.sourceSheet ? `<span class="inline-block mt-1 text-[11px] font-sans font-semibold px-2 py-0.5 bg-slate-100 text-slate-600 border border-slate-200 rounded">${escapeHtml(a.sourceSheet)}</span>` : ''}
                   </td>
-                  <td class="py-3 px-3.5 text-slate-800 align-top min-w-[220px]">
-                    <div class="font-bold text-slate-900">${escapeHtml(a.purpose)}</div>
-                    ${a.notes ? `<div class="text-xs text-slate-600 mt-0.5">${escapeHtml(a.notes)}</div>` : ''}
+                  <td class="py-3.5 px-4 text-slate-800 align-top min-w-[340px]">
+                    <div class="font-bold text-base text-slate-900">${escapeHtml(a.purpose)}</div>
+                    ${a.notes ? `<div class="text-sm text-slate-600 mt-1 leading-relaxed">${escapeHtml(a.notes)}</div>` : ''}
                   </td>
-                  <td class="py-3 px-3.5 font-mono text-right font-semibold text-slate-900 whitespace-nowrap align-top">${formatINR(a.originalAmount)}</td>
-                  <td class="py-3 px-3.5 font-mono text-right font-semibold text-emerald-700 whitespace-nowrap align-top">${formatINR(a.deductedAmount)}</td>
-                  <td class="py-3 px-3.5 font-mono text-right font-extrabold text-amber-800 whitespace-nowrap align-top">${formatINR(a.unpaidBalance)}</td>
-                  <td class="py-3 px-3.5 text-center whitespace-nowrap align-top">
+                  <td class="py-3.5 px-4 font-mono text-base text-right font-bold text-slate-900 whitespace-nowrap align-top">${formatINR(a.originalAmount)}</td>
+                  <td class="py-3.5 px-4 font-mono text-base text-right font-bold text-emerald-700 whitespace-nowrap align-top">${formatINR(a.deductedAmount)}</td>
+                  <td class="py-3.5 px-4 font-mono text-base text-right font-extrabold text-amber-800 whitespace-nowrap align-top">${formatINR(a.unpaidBalance)}</td>
+                  <td class="py-3.5 px-4 text-center whitespace-nowrap align-top">
                     <div class="flex flex-col items-center space-y-1.5">
-                      <span class="text-xs font-bold px-2.5 py-0.5 rounded-full ${getStatusBadgeClass(a.status)}">${a.status}</span>
-                      ${methodLabel ? `<span class="text-[11px] font-mono text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">${escapeHtml(methodLabel)}</span>` : ''}
-                      <button type="button" onclick="openStatementSettleAdvanceModal('${a.id}')" class="no-print text-xs font-bold px-2.5 py-1 rounded border transition cursor-pointer ${a.status === 'PAID' ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300' : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700 shadow-2xs'}">
+                      <span class="text-xs font-bold px-3 py-0.5 rounded-full ${getStatusBadgeClass(a.status)}">${a.status}</span>
+                      ${methodLabel ? `<span class="text-xs font-mono text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">${escapeHtml(methodLabel)}</span>` : ''}
+                      <button type="button" onclick="openStatementSettleAdvanceModal('${a.id}')" class="no-print text-xs font-bold px-3 py-1 rounded-lg border transition cursor-pointer ${a.status === 'PAID' ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300' : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700 shadow-2xs'}">
                         ${a.status === 'PAID' ? '✎ Edit Status / Bill' : '✓ Mark Paid'}
                       </button>
                     </div>
@@ -3187,7 +3214,7 @@ function viewFarmerStatement(farmerId) {
           </table>
         </div>
         ` : `
-        <div class="text-sm text-slate-400 italic p-4 bg-slate-50 border border-slate-200 rounded-lg text-center">
+        <div class="text-sm text-slate-400 italic p-5 bg-slate-50 border border-slate-200 rounded-xl text-center">
           No advances or supply activities recorded for this farmer yet.
         </div>
         `}
@@ -3195,39 +3222,39 @@ function viewFarmerStatement(farmerId) {
 
       <!-- Produce Sales & Settlement Bills Table -->
       <div>
-        <h4 class="text-sm font-bold text-slate-800 uppercase tracking-wider mb-2.5 flex items-center justify-between">
+        <h4 class="text-sm sm:text-base font-extrabold text-slate-900 uppercase tracking-wider mb-2.5 flex items-center justify-between">
           <span>Produce Sales &amp; Patti Settlement Bills</span>
-          <span class="text-xs text-slate-500 font-semibold">${bills.length} bill(s)</span>
+          <span class="text-xs sm:text-sm text-slate-600 font-semibold">${bills.length} bill(s)</span>
         </h4>
         ${bills.length > 0 ? `
-          <div class="overflow-x-auto border border-slate-200 rounded-lg">
-            <table class="w-full text-sm">
-              <thead class="bg-slate-100 text-slate-700 text-xs uppercase">
+          <div class="overflow-x-auto border border-slate-300 rounded-xl shadow-2xs">
+            <table class="w-full text-[15px] leading-snug">
+              <thead class="bg-slate-100 text-slate-800 text-xs sm:text-[13px] uppercase border-b border-slate-300">
                 <tr>
-                  <th class="py-2.5 px-3.5 text-left whitespace-nowrap">Date</th>
-                  <th class="py-2.5 px-3.5 text-left whitespace-nowrap">Patti / Bill #</th>
-                  <th class="py-2.5 px-3.5 text-left">Commodity</th>
-                  <th class="py-2.5 px-3.5 text-right whitespace-nowrap">Gross Value</th>
-                  <th class="py-2.5 px-3.5 text-right whitespace-nowrap">Advances Deducted</th>
-                  <th class="py-2.5 px-3.5 text-right whitespace-nowrap">Net Cash Paid</th>
+                  <th class="py-3 px-4 text-left whitespace-nowrap">Date</th>
+                  <th class="py-3 px-4 text-left whitespace-nowrap">Patti / Bill #</th>
+                  <th class="py-3 px-4 text-left min-w-[240px]">Commodity</th>
+                  <th class="py-3 px-4 text-right whitespace-nowrap">Gross Value</th>
+                  <th class="py-3 px-4 text-right whitespace-nowrap">Advances Deducted</th>
+                  <th class="py-3 px-4 text-right whitespace-nowrap">Net Cash Paid</th>
                 </tr>
               </thead>
               <tbody class="divide-y divide-slate-200">
                 ${bills.map(b => `
-                  <tr class="hover:bg-slate-50/80 transition-colors">
-                    <td class="py-2.5 px-3.5 text-slate-600 whitespace-nowrap">${formatDate(b.date)}</td>
-                    <td class="py-2.5 px-3.5 font-mono font-bold text-emerald-800 whitespace-nowrap">${escapeHtml(b.billNumber)}</td>
-                    <td class="py-2.5 px-3.5 font-medium text-slate-800">${escapeHtml(b.commodity)}</td>
-                    <td class="py-2.5 px-3.5 font-mono text-right whitespace-nowrap">${formatINR(b.grossAmount)}</td>
-                    <td class="py-2.5 px-3.5 font-mono text-right text-amber-700 font-semibold whitespace-nowrap">${formatINR(getBillAdvDeducted(b))}</td>
-                    <td class="py-2.5 px-3.5 font-mono text-right text-emerald-800 font-bold whitespace-nowrap">${formatINR(b.netPayableCash)}</td>
+                  <tr class="even:bg-slate-50/60 hover:bg-emerald-50/30 transition-colors">
+                    <td class="py-3 px-4 text-slate-700 font-medium whitespace-nowrap">${formatDate(b.date)}</td>
+                    <td class="py-3 px-4 font-mono font-bold text-emerald-800 whitespace-nowrap">${escapeHtml(b.billNumber)}</td>
+                    <td class="py-3 px-4 font-semibold text-slate-900">${escapeHtml(b.commodity)}</td>
+                    <td class="py-3 px-4 font-mono text-right whitespace-nowrap">${formatINR(b.grossAmount)}</td>
+                    <td class="py-3 px-4 font-mono text-right text-amber-700 font-bold whitespace-nowrap">${formatINR(getBillAdvDeducted(b))}</td>
+                    <td class="py-3 px-4 font-mono text-right text-emerald-800 font-extrabold whitespace-nowrap">${formatINR(b.netPayableCash)}</td>
                   </tr>
                 `).join('')}
               </tbody>
             </table>
           </div>
         ` : `
-          <div class="text-sm text-slate-400 italic p-4 bg-slate-50 border border-slate-200 rounded-lg text-center">
+          <div class="text-sm text-slate-400 italic p-5 bg-slate-50 border border-slate-200 rounded-xl text-center">
             No commodity sales or Patti bills recorded for this farmer yet.
           </div>
         `}
@@ -3258,6 +3285,7 @@ function viewFarmerStatement(farmerId) {
     </div>
   `;
 
+  setFarmerStatementZoom(zoomPct);
   openModal('modal-farmer-statement');
 }
 
