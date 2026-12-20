@@ -3076,9 +3076,12 @@ function viewBillReceipt(billId) {
   openModal('modal-bill-receipt');
 }
 
+let activeStatementFarmerId = null;
+
 function viewFarmerStatement(farmerId) {
   const farmer = getFarmerById(farmerId);
   if (!farmer) return;
+  activeStatementFarmerId = farmer.id;
 
   const metrics = getFarmerMetrics(farmer.id);
   const advances = state.advances.filter(a => a.farmerId === farmer.id).sort((a, b) => new Date(b.date) - new Date(a.date));
@@ -3089,89 +3092,92 @@ function viewFarmerStatement(farmerId) {
   container.scrollTop = 0;
 
   container.innerHTML = `
-    <div class="print-area bg-white p-6 max-w-3xl mx-auto border border-slate-200 rounded-xl shadow-sm text-slate-800">
-      <div class="text-center pb-4 border-b-2 border-emerald-800">
-        <h2 class="text-xl font-extrabold text-emerald-900 tracking-wide uppercase">M/S. M.C. PATIL TRADERS</h2>
-        <div class="text-xs text-slate-600 font-medium">General Merchants &amp; Commission Agents • APMC Mandi Yard (GTCO)</div>
-        <div class="mt-1 inline-block px-3 py-0.5 bg-emerald-100 text-emerald-900 text-xs font-bold rounded-full">
-          FARMER ACCOUNT LEDGER
-        </div>
-      </div>
-
-      <div class="grid grid-cols-2 gap-4 my-4 p-3 bg-slate-50 rounded-lg text-xs">
+    <div class="print-area bg-white p-4 sm:p-6 w-full border border-slate-200 rounded-xl shadow-sm text-slate-800 space-y-5">
+      <!-- Compact Farmer-First Header -->
+      <div class="flex flex-wrap items-start justify-between gap-4 pb-4 border-b-2 border-emerald-700">
         <div>
-          <div class="text-slate-500 font-medium">Farmer Name:</div>
-          <div class="font-bold text-sm text-slate-900">${farmer.name}</div>
-          <div>Village: <span class="font-medium">${farmer.village || 'Neelahalli Mandi'}</span></div>
+          <div class="text-[11px] font-bold uppercase tracking-wider text-emerald-700">Farmer Activity &amp; Ledger Statement</div>
+          <h2 class="text-xl sm:text-2xl font-extrabold text-slate-900 mt-0.5">${escapeHtml(farmer.name)}</h2>
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-600 mt-1">
+            <span>Village: <strong class="text-slate-800">${escapeHtml(farmer.village || 'Neelahalli Mandi')}</strong></span>
+            <span>Pending Advances: <strong class="font-mono text-amber-700">${metrics.unpaidAdvancesCount}</strong></span>
+            <span>Bills Settled: <strong class="font-mono text-slate-800">${metrics.billsCount}</strong></span>
+          </div>
         </div>
-        <div class="text-right">
-          <div>Statement Date: <span class="font-medium">${new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span></div>
-          <div>Active Advances: <span class="font-mono font-bold text-amber-700">${metrics.unpaidAdvancesCount} pending</span></div>
-          <div>Bills Settled: <span class="font-mono font-bold">${metrics.billsCount}</span></div>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-4 gap-2 mb-5 text-center text-xs">
-        <div class="p-2.5 bg-slate-100 rounded border border-slate-200">
-          <div class="text-slate-500 text-[10px] uppercase">Total Advances Given</div>
-          <div class="font-mono font-bold text-sm text-slate-800">${formatINR(metrics.totalAdvances)}</div>
-        </div>
-        <div class="p-2.5 bg-emerald-50 rounded border border-emerald-200">
-          <div class="text-emerald-700 text-[10px] uppercase">Total Deducted in Bills</div>
-          <div class="font-mono font-bold text-sm text-emerald-800">${formatINR(metrics.totalDeducted)}</div>
-        </div>
-        <div class="p-2.5 bg-amber-50 rounded border border-amber-200">
-          <div class="text-amber-800 text-[10px] uppercase font-bold">Unpaid Advance Balance</div>
-          <div class="font-mono font-extrabold text-sm text-amber-800">${formatINR(metrics.remainingAdvanceBalance)}</div>
-        </div>
-        <div class="p-2.5 bg-blue-50 rounded border border-blue-200">
-          <div class="text-blue-700 text-[10px] uppercase">Total Produce Sales</div>
-          <div class="font-mono font-bold text-sm text-blue-800">${formatINR(metrics.totalBillsValue)}</div>
+        <div class="text-right text-xs text-slate-500">
+          <div class="font-semibold text-slate-700">M/S. M.C. Patil Traders (GTCO)</div>
+          <div>APMC Mandi Yard • Statement: ${new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</div>
         </div>
       </div>
 
-      <!-- Advances Table -->
-      <div class="mb-5">
-        <h4 class="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2 flex items-center justify-between">
-          <span>Advances Taken by Farmer (Cash, Seeds & Fertilizer):</span>
-          <span class="text-slate-500 font-normal">Count: ${advances.length}</span>
+      <!-- Key Totals Strip -->
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-center">
+        <div class="p-3 bg-slate-50 rounded-lg border border-slate-200">
+          <div class="text-slate-500 text-xs uppercase font-semibold">Total Advances Given</div>
+          <div class="font-mono font-extrabold text-base sm:text-lg text-slate-900 mt-0.5">${formatINR(metrics.totalAdvances)}</div>
+        </div>
+        <div class="p-3 bg-emerald-50 rounded-lg border border-emerald-200">
+          <div class="text-emerald-700 text-xs uppercase font-semibold">Paid / Deducted</div>
+          <div class="font-mono font-extrabold text-base sm:text-lg text-emerald-800 mt-0.5">${formatINR(metrics.totalDeducted)}</div>
+        </div>
+        <div class="p-3 bg-amber-50 rounded-lg border border-amber-200">
+          <div class="text-amber-800 text-xs uppercase font-bold">Unpaid Balance</div>
+          <div class="font-mono font-extrabold text-base sm:text-lg text-amber-900 mt-0.5">${formatINR(metrics.remainingAdvanceBalance)}</div>
+        </div>
+        <div class="p-3 bg-blue-50 rounded-lg border border-blue-200">
+          <div class="text-blue-700 text-xs uppercase font-semibold">Total Produce Sales</div>
+          <div class="font-mono font-extrabold text-base sm:text-lg text-blue-900 mt-0.5">${formatINR(metrics.totalBillsValue)}</div>
+        </div>
+      </div>
+
+      <!-- Farmer Activities & Advances Table (Primary Focus, Full Width & Height) -->
+      <div>
+        <h4 class="text-sm font-bold text-slate-800 uppercase tracking-wider mb-2.5 flex items-center justify-between">
+          <span>Farmer Activities &amp; Advances (Cash, Seeds, Fertilizer &amp; Supplies)</span>
+          <span class="text-xs text-slate-500 font-semibold">${advances.length} activity record(s)</span>
         </h4>
-        <div class="overflow-x-auto max-h-64 border border-slate-200 rounded">
-          <table class="w-full text-xs">
-            <thead class="bg-slate-100 text-slate-700 sticky top-0">
+        ${advances.length > 0 ? `
+        <div class="overflow-x-auto border border-slate-200 rounded-lg">
+          <table class="w-full text-sm">
+            <thead class="bg-slate-100 text-slate-700 text-xs uppercase">
               <tr>
-                <th class="py-1.5 px-2 text-left">Adv #</th>
-                <th class="py-1.5 px-2 text-left">Date</th>
-                <th class="py-1.5 px-2 text-left">Purpose / Item</th>
-                <th class="py-1.5 px-2 text-right">Original</th>
-                <th class="py-1.5 px-2 text-right">Deducted</th>
-                <th class="py-1.5 px-2 text-right">Balance</th>
-                <th class="py-1.5 px-2 text-center">Status</th>
+                <th class="py-2.5 px-3.5 text-left whitespace-nowrap">Date</th>
+                <th class="py-2.5 px-3.5 text-left whitespace-nowrap">Ref #</th>
+                <th class="py-2.5 px-3.5 text-left">Purpose, Activity &amp; Notes</th>
+                <th class="py-2.5 px-3.5 text-right whitespace-nowrap">Original</th>
+                <th class="py-2.5 px-3.5 text-right whitespace-nowrap">Paid / Deducted</th>
+                <th class="py-2.5 px-3.5 text-right whitespace-nowrap">Balance</th>
+                <th class="py-2.5 px-3.5 text-center whitespace-nowrap">Status &amp; Action</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-slate-100">
+            <tbody class="divide-y divide-slate-200">
               ${advances.map(a => {
                 const billRef = a.settledBillNo || ((Array.isArray(a.deductionHistory) && a.deductionHistory.length > 0) ? a.deductionHistory[a.deductionHistory.length - 1].billNumber : '');
                 const methodLabel = a.settlementMethod === 'cash'
                   ? 'Cash Returned'
-                  : (billRef && billRef !== 'Direct Manual Entry' && billRef !== 'Cash Return' ? `Patti: ${billRef}` : '');
+                  : a.settlementMethod === 'paisabhai'
+                    ? (billRef || 'Marked Paid in Paisabhai')
+                    : (billRef && billRef !== 'Direct Manual Entry' && billRef !== 'Cash Return' ? `Patti: ${billRef}` : '');
                 return `
-                <tr>
-                  <td class="py-1.5 px-2 font-mono font-semibold align-top">${a.advanceNumber}</td>
-                  <td class="py-1.5 px-2 text-slate-500 whitespace-nowrap align-top">${formatDate(a.date)}</td>
-                  <td class="py-1.5 px-2 text-slate-700 align-top">
-                    <div class="font-medium">${escapeHtml(a.purpose)}</div>
-                    ${a.notes ? `<div class="text-[10px] text-slate-500 italic">${escapeHtml(a.notes)}</div>` : ''}
+                <tr class="hover:bg-slate-50/80 transition-colors">
+                  <td class="py-3 px-3.5 text-slate-700 font-medium whitespace-nowrap align-top">${formatDate(a.date)}</td>
+                  <td class="py-3 px-3.5 font-mono text-xs font-semibold text-slate-600 whitespace-nowrap align-top">
+                    <div>${escapeHtml(a.advanceNumber)}</div>
+                    ${a.sourceSheet ? `<span class="inline-block mt-0.5 text-[10px] px-1.5 py-0.2 bg-slate-100 text-slate-500 rounded">${escapeHtml(a.sourceSheet)}</span>` : ''}
                   </td>
-                  <td class="py-1.5 px-2 font-mono text-right font-medium align-top">${formatINR(a.originalAmount)}</td>
-                  <td class="py-1.5 px-2 font-mono text-right text-emerald-700 align-top">${formatINR(a.deductedAmount)}</td>
-                  <td class="py-1.5 px-2 font-mono text-right font-bold text-amber-800 align-top">${formatINR(a.unpaidBalance)}</td>
-                  <td class="py-1.5 px-2 text-center align-top">
-                    <div class="flex flex-col items-center space-y-1">
-                      <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full ${getStatusBadgeClass(a.status)}">${a.status}</span>
-                      ${methodLabel ? `<span class="text-[10px] font-mono text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">${escapeHtml(methodLabel)}</span>` : ''}
-                      <button type="button" onclick="openStatementSettleAdvanceModal('${a.id}')" class="no-print text-[10px] font-bold px-2 py-0.5 rounded border transition cursor-pointer ${a.status === 'PAID' ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300' : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700 shadow-2xs'}">
-                        ${a.status === 'PAID' ? '✎ Edit Bill / Paid' : '✓ Mark Paid'}
+                  <td class="py-3 px-3.5 text-slate-800 align-top min-w-[220px]">
+                    <div class="font-bold text-slate-900">${escapeHtml(a.purpose)}</div>
+                    ${a.notes ? `<div class="text-xs text-slate-600 mt-0.5">${escapeHtml(a.notes)}</div>` : ''}
+                  </td>
+                  <td class="py-3 px-3.5 font-mono text-right font-semibold text-slate-900 whitespace-nowrap align-top">${formatINR(a.originalAmount)}</td>
+                  <td class="py-3 px-3.5 font-mono text-right font-semibold text-emerald-700 whitespace-nowrap align-top">${formatINR(a.deductedAmount)}</td>
+                  <td class="py-3 px-3.5 font-mono text-right font-extrabold text-amber-800 whitespace-nowrap align-top">${formatINR(a.unpaidBalance)}</td>
+                  <td class="py-3 px-3.5 text-center whitespace-nowrap align-top">
+                    <div class="flex flex-col items-center space-y-1.5">
+                      <span class="text-xs font-bold px-2.5 py-0.5 rounded-full ${getStatusBadgeClass(a.status)}">${a.status}</span>
+                      ${methodLabel ? `<span class="text-[11px] font-mono text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded">${escapeHtml(methodLabel)}</span>` : ''}
+                      <button type="button" onclick="openStatementSettleAdvanceModal('${a.id}')" class="no-print text-xs font-bold px-2.5 py-1 rounded border transition cursor-pointer ${a.status === 'PAID' ? 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-300' : 'bg-emerald-600 hover:bg-emerald-700 text-white border-emerald-700 shadow-2xs'}">
+                        ${a.status === 'PAID' ? '✎ Edit Status / Bill' : '✓ Mark Paid'}
                       </button>
                     </div>
                   </td>
@@ -3180,69 +3186,73 @@ function viewFarmerStatement(farmerId) {
             </tbody>
           </table>
         </div>
+        ` : `
+        <div class="text-sm text-slate-400 italic p-4 bg-slate-50 border border-slate-200 rounded-lg text-center">
+          No advances or supply activities recorded for this farmer yet.
+        </div>
+        `}
       </div>
 
-      <!-- Bills Table -->
-      <div class="mb-5">
-        <h4 class="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2 flex items-center justify-between">
-          <span>Produce Sales & Settlement Bills:</span>
-          <span class="text-slate-500 font-normal">Count: ${bills.length}</span>
+      <!-- Produce Sales & Settlement Bills Table -->
+      <div>
+        <h4 class="text-sm font-bold text-slate-800 uppercase tracking-wider mb-2.5 flex items-center justify-between">
+          <span>Produce Sales &amp; Patti Settlement Bills</span>
+          <span class="text-xs text-slate-500 font-semibold">${bills.length} bill(s)</span>
         </h4>
         ${bills.length > 0 ? `
-          <div class="overflow-x-auto max-h-48 border border-slate-200 rounded">
-            <table class="w-full text-xs">
-              <thead class="bg-slate-100 text-slate-700 sticky top-0">
+          <div class="overflow-x-auto border border-slate-200 rounded-lg">
+            <table class="w-full text-sm">
+              <thead class="bg-slate-100 text-slate-700 text-xs uppercase">
                 <tr>
-                  <th class="py-1.5 px-2 text-left">Bill #</th>
-                  <th class="py-1.5 px-2 text-left">Date</th>
-                  <th class="py-1.5 px-2 text-left">Commodity</th>
-                  <th class="py-1.5 px-2 text-right">Gross Value</th>
-                  <th class="py-1.5 px-2 text-right">Advances Deducted</th>
-                  <th class="py-1.5 px-2 text-right">Net Cash Paid</th>
+                  <th class="py-2.5 px-3.5 text-left whitespace-nowrap">Date</th>
+                  <th class="py-2.5 px-3.5 text-left whitespace-nowrap">Patti / Bill #</th>
+                  <th class="py-2.5 px-3.5 text-left">Commodity</th>
+                  <th class="py-2.5 px-3.5 text-right whitespace-nowrap">Gross Value</th>
+                  <th class="py-2.5 px-3.5 text-right whitespace-nowrap">Advances Deducted</th>
+                  <th class="py-2.5 px-3.5 text-right whitespace-nowrap">Net Cash Paid</th>
                 </tr>
               </thead>
-              <tbody class="divide-y divide-slate-100">
+              <tbody class="divide-y divide-slate-200">
                 ${bills.map(b => `
-                  <tr>
-                    <td class="py-1.5 px-2 font-mono font-bold text-emerald-800">${b.billNumber}</td>
-                    <td class="py-1.5 px-2 text-slate-500">${formatDate(b.date)}</td>
-                    <td class="py-1.5 px-2 font-medium">${b.commodity}</td>
-                    <td class="py-1.5 px-2 font-mono text-right">${formatINR(b.grossAmount)}</td>
-                    <td class="py-1.5 px-2 font-mono text-right text-amber-700 font-medium">${formatINR(getBillAdvDeducted(b))}</td>
-                    <td class="py-1.5 px-2 font-mono text-right text-emerald-800 font-bold">${formatINR(b.netPayableCash)}</td>
+                  <tr class="hover:bg-slate-50/80 transition-colors">
+                    <td class="py-2.5 px-3.5 text-slate-600 whitespace-nowrap">${formatDate(b.date)}</td>
+                    <td class="py-2.5 px-3.5 font-mono font-bold text-emerald-800 whitespace-nowrap">${escapeHtml(b.billNumber)}</td>
+                    <td class="py-2.5 px-3.5 font-medium text-slate-800">${escapeHtml(b.commodity)}</td>
+                    <td class="py-2.5 px-3.5 font-mono text-right whitespace-nowrap">${formatINR(b.grossAmount)}</td>
+                    <td class="py-2.5 px-3.5 font-mono text-right text-amber-700 font-semibold whitespace-nowrap">${formatINR(getBillAdvDeducted(b))}</td>
+                    <td class="py-2.5 px-3.5 font-mono text-right text-emerald-800 font-bold whitespace-nowrap">${formatINR(b.netPayableCash)}</td>
                   </tr>
                 `).join('')}
               </tbody>
             </table>
           </div>
         ` : `
-          <div class="text-xs text-slate-400 italic p-3 bg-slate-50 border border-slate-200 rounded text-center">
-            No commodity sales recorded for this farmer yet.
+          <div class="text-sm text-slate-400 italic p-4 bg-slate-50 border border-slate-200 rounded-lg text-center">
+            No commodity sales or Patti bills recorded for this farmer yet.
           </div>
         `}
       </div>
 
       <!-- Carryover statement -->
-      <div class="p-3 bg-amber-50/80 rounded-lg border border-amber-200 text-xs">
+      <div class="p-3.5 bg-amber-50/80 rounded-lg border border-amber-200 text-sm">
         <div class="font-bold text-amber-900 flex items-center space-x-1.5">
           <i data-lucide="info" class="w-4 h-4 text-amber-700"></i>
           <span>Outstanding Advance Carryover Note:</span>
         </div>
-        <p class="text-amber-800 mt-1">
-          As of today, farmer <span class="font-bold">${farmer.name}</span> has an outstanding advance balance of <span class="font-mono font-bold text-amber-900">${formatINR(metrics.remainingAdvanceBalance)}</span>. This balance carries forward and will be deducted when future crops (Tur, Moong, Chana, Urad, etc.) are brought for sale.
+        <p class="text-amber-800 mt-1 text-xs sm:text-sm">
+          Farmer <span class="font-bold">${escapeHtml(farmer.name)}</span> has an outstanding advance balance of <span class="font-mono font-bold text-amber-900">${formatINR(metrics.remainingAdvanceBalance)}</span>.
         </p>
       </div>
 
-      <!-- Signatures -->
-      <div class="grid grid-cols-2 gap-8 pt-8 mt-4 border-t border-slate-200 text-xs text-center">
+      <!-- Compact Signatures (Print-friendly) -->
+      <div class="grid grid-cols-2 gap-8 pt-6 mt-2 border-t border-slate-200 text-xs text-center">
         <div>
-          <div class="h-10 border-b border-dashed border-slate-400"></div>
+          <div class="h-8 border-b border-dashed border-slate-400"></div>
           <div class="mt-1 font-medium text-slate-700">Farmer Signature / Thumb</div>
         </div>
         <div>
-          <div class="h-10 border-b border-dashed border-slate-400"></div>
+          <div class="h-8 border-b border-dashed border-slate-400"></div>
           <div class="mt-1 font-bold text-slate-800">For M/s. M.C. PATIL TRADERS</div>
-          <div class="text-[10px] text-slate-500">Authorized Signatory &amp; Seal</div>
         </div>
       </div>
     </div>
@@ -4823,7 +4833,9 @@ function extractGtcoFeedFromPaisabhaiStore(parsed) {
       personName: (tx.personName || '').trim(),
       amount: Number(tx.amount) || 0,
       paymentMode: tx.paymentMode || 'Cash',
-      notes: (tx.notes || '').trim()
+      notes: (tx.notes || '').trim(),
+      paidStatus: tx.paidStatus === 'Paid' ? 'Paid' : 'Unpaid',
+      paidNote: (tx.paidNote || '').trim()
     }));
 
   return { updatedAt: Date.now(), source: 'Paisabhai', items };
@@ -4898,9 +4910,12 @@ function reconcilePaisabhaiFeedIntoState(feedItems, shouldRender = true) {
     const txDate = item.date || new Date().toISOString().split('T')[0];
     const txYear = txDate.split('-')[0] || String(new Date().getFullYear());
     const amt = Number(item.amount) || 0;
-    const noteText = item.notes && item.notes !== '-'
+    const baseNote = item.notes && item.notes !== '-'
       ? `${item.notes} (${item.categoryName || 'GTCO'} · ${item.paymentMode || 'Cash'})`
       : `${item.categoryName || 'GTCO'} via ${item.paymentMode || 'Cash'}`;
+    const noteText = item.paidStatus === 'Paid' && item.paidNote
+      ? `${baseNote} [${item.paidNote}]`
+      : baseNote;
 
     if (isAdvance && hasPerson) {
       activeAdvTxIds.add(item.id);
@@ -4929,6 +4944,8 @@ function reconcilePaisabhaiFeedIntoState(feedItems, shouldRender = true) {
               : 'Cultivation';
 
       const existingAdv = state.advances.find(a => a.paisabhaiTxId === item.id || a.id === `ADV-PB-${item.id}`);
+      const isPbPaid = item.paidStatus === 'Paid';
+      const pbStatusVal = item.paidStatus === 'Paid' ? 'Paid' : 'Unpaid';
       if (!existingAdv) {
         state.advances.push({
           id: `ADV-PB-${item.id}`,
@@ -4938,37 +4955,63 @@ function reconcilePaisabhaiFeedIntoState(feedItems, shouldRender = true) {
           date: txDate,
           year: txYear,
           originalAmount: amt,
-          deductedAmount: 0,
-          unpaidBalance: amt,
+          deductedAmount: isPbPaid ? amt : 0,
+          unpaidBalance: isPbPaid ? 0 : amt,
           purpose: purpose,
           notes: noteText,
           sourceSheet: 'Paisabhai',
-          status: 'UNPAID',
+          status: isPbPaid ? 'PAID' : 'UNPAID',
+          settlementMethod: isPbPaid ? 'paisabhai' : undefined,
+          settledBillNo: isPbPaid ? (item.paidNote || 'Marked Paid in Paisabhai') : undefined,
+          paisabhaiPaidStatus: pbStatusVal,
           deductionHistory: [],
           paisabhaiTxId: item.id
         });
         changed = true;
-      } else if (!existingAdv.localEdited) {
-        const deducted = Number(existingAdv.deductedAmount) || 0;
-        const nextUnpaid = Math.max(0, Math.round((amt - deducted) * 100) / 100);
-        const nextStatus = nextUnpaid === 0 && amt > 0 ? 'PAID' : (deducted > 0 ? 'PARTIALLY PAID' : 'UNPAID');
-        const nextNote = existingAdv.notesEdited ? existingAdv.notes : noteText;
-        if (
-          existingAdv.originalAmount !== amt ||
-          existingAdv.date !== txDate ||
-          existingAdv.farmerName !== farmer.name ||
-          existingAdv.notes !== nextNote ||
-          existingAdv.status !== nextStatus
-        ) {
-          existingAdv.farmerId = farmer.id;
-          existingAdv.farmerName = farmer.name;
-          existingAdv.date = txDate;
-          existingAdv.year = txYear;
-          existingAdv.originalAmount = amt;
-          existingAdv.unpaidBalance = nextUnpaid;
-          existingAdv.status = nextStatus;
-          existingAdv.notes = nextNote;
-          changed = true;
+      } else {
+        const statusChangedInPb = existingAdv.paisabhaiPaidStatus !== undefined && existingAdv.paisabhaiPaidStatus !== pbStatusVal;
+        const firstSyncPaid = existingAdv.paisabhaiPaidStatus === undefined && isPbPaid && !existingAdv.localEdited;
+        if (!existingAdv.localEdited || statusChangedInPb || firstSyncPaid) {
+          let nextDeducted = Number(existingAdv.deductedAmount) || 0;
+          let nextMethod = existingAdv.settlementMethod;
+          let nextBillNo = existingAdv.settledBillNo;
+          if (isPbPaid && (statusChangedInPb || firstSyncPaid || !existingAdv.localEdited)) {
+            nextDeducted = amt;
+            nextMethod = existingAdv.settlementMethod || 'paisabhai';
+            nextBillNo = existingAdv.settledBillNo || item.paidNote || 'Marked Paid in Paisabhai';
+          } else if (!isPbPaid && statusChangedInPb) {
+            nextDeducted = 0;
+            nextMethod = undefined;
+            nextBillNo = undefined;
+          }
+          const nextUnpaid = Math.max(0, Math.round((amt - nextDeducted) * 100) / 100);
+          const nextStatus = nextUnpaid === 0 && amt > 0 ? 'PAID' : (nextDeducted > 0 ? 'PARTIALLY PAID' : 'UNPAID');
+          const nextNote = existingAdv.notesEdited ? existingAdv.notes : noteText;
+          if (
+            existingAdv.originalAmount !== amt ||
+            existingAdv.date !== txDate ||
+            existingAdv.farmerName !== farmer.name ||
+            existingAdv.notes !== nextNote ||
+            existingAdv.deductedAmount !== nextDeducted ||
+            existingAdv.status !== nextStatus ||
+            existingAdv.paisabhaiPaidStatus !== pbStatusVal
+          ) {
+            existingAdv.farmerId = farmer.id;
+            existingAdv.farmerName = farmer.name;
+            existingAdv.date = txDate;
+            existingAdv.year = txYear;
+            existingAdv.originalAmount = amt;
+            existingAdv.deductedAmount = nextDeducted;
+            existingAdv.unpaidBalance = nextUnpaid;
+            existingAdv.status = nextStatus;
+            existingAdv.paisabhaiPaidStatus = pbStatusVal;
+            if (nextMethod) existingAdv.settlementMethod = nextMethod;
+            else delete existingAdv.settlementMethod;
+            if (nextBillNo) existingAdv.settledBillNo = nextBillNo;
+            else delete existingAdv.settledBillNo;
+            existingAdv.notes = nextNote;
+            changed = true;
+          }
         }
       }
     } else {
@@ -5025,6 +5068,10 @@ function reconcilePaisabhaiFeedIntoState(feedItems, shouldRender = true) {
     updateSyncStatusBadge();
     if (shouldRender) {
       renderActiveView();
+      const stmtModal = document.getElementById('modal-farmer-statement');
+      if (activeStatementFarmerId && stmtModal && !stmtModal.classList.contains('hidden')) {
+        viewFarmerStatement(activeStatementFarmerId);
+      }
     }
   }
   return changed;
