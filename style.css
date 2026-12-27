@@ -134,3 +134,29 @@ body {
     margin: 10mm;
   }
 }
+
+/* Mobile-first touch & smoothness improvements */
+html, body {
+  overscroll-behavior-y: contain;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button, a, select, input, summary {
+  touch-action: manipulation;
+}
+
+.overflow-x-auto, .overflow-y-auto {
+  -webkit-overflow-scrolling: touch;
+}
+
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+
+  button, a[role="button"] {
+    min-height: 38px;
+  }
+}

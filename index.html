@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>GTCO-LEDGER | Commodity Trader Advance & Bill Settlement Platform</title>
 
   <!-- Google Fonts -->
@@ -67,7 +67,7 @@
                 APMC Mandi Edition
               </span>
             </div>
-            <p class="text-xs text-slate-500 font-medium">Commodity Trader Advance & Bill Settlement Platform</p>
+            <p class="hidden sm:block text-xs text-slate-500 font-medium">Commodity Trader Advance & Bill Settlement Platform</p>
           </div>
         </div>
 
@@ -97,8 +97,8 @@
             <span>Stock Tracker</span>
           </a>
 
-          <!-- Master Data Reset & File Management -->
-          <div class="relative inline-block text-left group">
+          <!-- Master Data Reset & File Management (Desktop) -->
+          <div class="relative hidden md:inline-block text-left group">
             <button class="inline-flex items-center space-x-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg bg-slate-100 text-slate-800 border border-slate-200 hover:bg-slate-200 transition">
               <i data-lucide="database" class="w-3.5 h-3.5 text-slate-600"></i>
               <span class="hidden md:inline">Master Data</span>
@@ -130,8 +130,8 @@
             <span class="hidden md:inline">+ New Patti / Bill</span>
           </button>
 
-          <!-- Backup / Excel Menu -->
-          <div class="relative inline-block text-left group">
+          <!-- Backup / Excel Menu (Desktop) -->
+          <div class="relative hidden md:inline-block text-left group">
             <button class="p-2 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition" title="Export & Backup">
               <i data-lucide="download" class="w-4 h-4"></i>
             </button>
@@ -158,10 +158,39 @@
     </div>
   </header>
 
-  <!-- NAVIGATION TABS -->
-  <nav class="bg-white border-b border-slate-200 no-print">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="flex space-x-2 py-2 overflow-x-auto">
+  <!-- NAVIGATION TABS (Desktop tabs + Mobile Dropdowns) -->
+  <nav class="bg-white border-b border-slate-200 sticky top-16 z-20 no-print shadow-2xs">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+      <!-- Mobile Dropdown Navigation & Actions -->
+      <div class="md:hidden py-2.5 grid grid-cols-2 gap-2">
+        <div>
+          <label for="mobile-nav-select" class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Go To Section</label>
+          <select id="mobile-nav-select" onchange="setTab(this.value)" class="w-full text-sm font-bold text-emerald-900 bg-emerald-50 border border-emerald-300 rounded-lg px-2.5 py-2 focus:ring-2 focus:ring-emerald-600">
+            <option value="dashboard">📊 Dashboard</option>
+            <option value="advances">🪙 Advances &amp; Seeds</option>
+            <option value="bills">🧾 Patti &amp; Bills</option>
+            <option value="farmers">👨‍🌾 Farmers &amp; Statements</option>
+            <option value="expenses">💼 Daybook &amp; Expenses</option>
+            <option value="masters">⚙️ Masters &amp; Categories</option>
+          </select>
+        </div>
+        <div>
+          <label for="mobile-action-select" class="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">Quick Actions</label>
+          <select id="mobile-action-select" onchange="onMobileQuickAction(this)" class="w-full text-sm font-bold text-slate-800 bg-slate-100 border border-slate-300 rounded-lg px-2.5 py-2 focus:ring-2 focus:ring-emerald-600">
+            <option value="">⚡ Select Action...</option>
+            <option value="new-advance">➕ Record Advance</option>
+            <option value="new-bill">🧾 New Patti / Bill</option>
+            <option value="open-paisabhai">📒 Open Paisabhai ↗</option>
+            <option value="open-stock">📦 Stock Tracker ↗</option>
+            <option value="export-excel">📥 Export Excel (.xlsx)</option>
+            <option value="export-json">💾 Backup JSON</option>
+            <option value="reset-master">🔄 Reset Master Data</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Desktop Horizontal Tabs -->
+      <div class="hidden md:flex space-x-2 py-2 overflow-x-auto">
         <button id="nav-dashboard" onclick="setTab('dashboard')" class="px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-700 text-white shadow-sm flex items-center space-x-2 transition shrink-0">
           <i data-lucide="layout-dashboard" class="w-4 h-4"></i>
           <span>Trader Dashboard</span>
@@ -1487,8 +1516,8 @@
   </div>
 
   <!-- 4. FARMER STATEMENT MODAL -->
-  <div id="modal-farmer-statement" onclick="if(event.target === this) closeModal('modal-farmer-statement')" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-1 sm:p-2 backdrop-blur-2xs">
-    <div class="bg-white rounded-2xl w-[98vw] max-w-none h-[96vh] max-h-[96vh] flex flex-col shadow-2xl border border-slate-100 overflow-hidden">
+  <div id="modal-farmer-statement" onclick="if(event.target === this) closeModal('modal-farmer-statement')" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/60 p-0 sm:p-2 backdrop-blur-2xs">
+    <div class="bg-white rounded-none sm:rounded-2xl w-full sm:w-[98vw] max-w-none h-[100dvh] sm:h-[96vh] max-h-[100dvh] sm:max-h-[96vh] flex flex-col shadow-2xl border border-slate-100 overflow-hidden">
       <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 shrink-0 no-print">
         <div class="text-xs sm:text-sm font-bold text-slate-700 flex items-center space-x-2">
           <i data-lucide="file-text" class="w-4 h-4 text-emerald-700"></i>
